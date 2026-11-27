@@ -60,6 +60,59 @@ final class PresenceEvent extends StreamEvent {
   final bool gone;
 }
 
+/// A pending invite, as its inviter sees it.
+final class Invite {
+  const Invite({required this.id, required this.email, required this.note, required this.role, required this.expires});
+  final String id;
+  final String email;
+  final String note;
+  final String role;
+  final String expires;
+
+  factory Invite.fromJson(Json j) => Invite(
+    id: j['id'] as String? ?? '',
+    email: j['email'] as String? ?? '',
+    note: j['note'] as String? ?? '',
+    role: j['role'] as String? ?? 'editor',
+    expires: j['expires'] as String? ?? '',
+  );
+}
+
+/// What inviting someone did: a link to pass on (and whether the server
+/// emailed it), or, when the email already had an account, that account.
+final class InviteResult {
+  const InviteResult({required this.link, required this.emailed, required this.existing, required this.user, this.invite});
+  final String link;
+  final bool emailed;
+  final bool existing;
+  final String user;
+  final Invite? invite;
+
+  factory InviteResult.fromJson(Json j) => InviteResult(
+    link: j['link'] as String? ?? '',
+    emailed: j['emailed'] as bool? ?? false,
+    existing: j['existing'] as bool? ?? false,
+    user: j['user'] as String? ?? '',
+    invite: j['invite'] is Map ? Invite.fromJson((j['invite'] as Map).cast()) : null,
+  );
+}
+
+/// An invite as its link shows it, before joining.
+final class InviteLookup {
+  const InviteLookup({required this.email, required this.inviter, required this.note});
+  final String email;
+  final String inviter;
+
+  /// The title of the note that comes with it, if any.
+  final String note;
+
+  factory InviteLookup.fromJson(Json j) => InviteLookup(
+    email: j['email'] as String? ?? '',
+    inviter: j['inviter'] as String? ?? '',
+    note: j['note'] as String? ?? '',
+  );
+}
+
 /// chit-server's REST and SSE routes (docs/design.md). PocketBase handles
 /// accounts; everything note-shaped goes through /api/chit.
 final class ChitApi {
@@ -248,6 +301,39 @@ final class ChitApi {
 
   Future<void> unshare(String note, String user) =>
       _send('DELETE', '/api/chit/notes/$note/members/$user', asDevice: false);
+
+  /// Invites [email] to the server, sharing [note] with them once they join
+  /// (or at once, when the email already has an account: no device id, so
+  /// that share comes back here too).
+  Future<InviteResult> invite(String email, {String note = '', String role = 'editor'}) async =>
+      InviteResult.fromJson(
+        await _send(
+              'POST',
+              '/api/chit/invites',
+              body: {'email': email, if (note.isNotEmpty) 'note': note, 'role': role},
+              asDevice: false,
+            )
+            as Json,
+      );
+
+  /// The invites this account has out.
+  Future<List<Invite>> invites() async => [
+    for (final j in (await _send('GET', '/api/chit/invites') as List? ?? const [])) Invite.fromJson((j as Map).cast()),
+  ];
+
+  Future<void> cancelInvite(String id) => _send('DELETE', '/api/chit/invites/$id');
+
+  /// The invite behind a link's token; signed out is fine.
+  Future<InviteLookup> lookupInvite(String token) async =>
+      InviteLookup.fromJson(await _send('GET', '/api/chit/join/${Uri.encodeComponent(token)}') as Json);
+
+  /// Makes the account an invite is for and signs it in.
+  Future<({String token, Person user})> join(String token, String name, String password) async {
+    final j =
+        await _send('POST', '/api/chit/join/${Uri.encodeComponent(token)}', body: {'name': name, 'password': password})
+            as Json;
+    return (token: j['token']! as String, user: Person.fromJson((j['record']! as Map).cast()));
+  }
 
   /// Follows the change stream from [since] until the connection ends (the
   /// caller reconnects) or the subscription is cancelled, which closes the

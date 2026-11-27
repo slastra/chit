@@ -189,6 +189,13 @@ func (c *Client) Share(ctx context.Context, note, user, role string) (int64, err
 	return resp.Seq, err
 }
 
+// Invite invites someone by email, sharing note with them when given.
+func (c *Client) Invite(ctx context.Context, email, note, role string) (*protocol.InviteResponse, error) {
+	var resp protocol.InviteResponse
+	err := c.do(ctx, http.MethodPost, "/api/chit/invites", protocol.InviteRequest{Email: email, Note: note, Role: role}, &resp)
+	return &resp, err
+}
+
 func (c *Client) Unshare(ctx context.Context, note, user string) (int64, error) {
 	var resp protocol.SeqResponse
 	err := c.do(ctx, http.MethodDelete, "/api/chit/notes/"+url.PathEscape(note)+"/members/"+url.PathEscape(user), nil, &resp)

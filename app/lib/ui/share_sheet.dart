@@ -10,6 +10,7 @@ import '../data/api.dart';
 import '../data/replica.dart';
 import '../state/providers.dart';
 import 'feedback.dart';
+import 'invites_ui.dart';
 import 'layout.dart';
 import 'people.dart';
 import 'expressive.dart';
@@ -63,6 +64,10 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
     final owner = role == Role.owner;
     final onNote = {note.owner, ...members.map((m) => m.user)};
     final others = people.where((p) => !onNote.contains(p.id)).toList();
+    // people invited with this note who haven't joined yet (the owner's own)
+    final invited = owner
+        ? [for (final i in ref.watch(invitesProvider).value ?? const <Invite>[]) if (i.note == note.id) i]
+        : const <Invite>[];
     String you(String id) => id == me ? ' (you)' : '';
 
     Widget busyOr(String id, Widget child) => _busy.contains(id) ? const LoadingIndicator(size: 32) : child;
@@ -128,9 +133,29 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                               ),
                             ),
                     ),
+                  for (final i in invited)
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: scheme.surfaceContainerHighest,
+                        child: Icon(Icons.mail_outline, size: 20, color: scheme.onSurfaceVariant),
+                      ),
+                      title: Text(i.email),
+                      subtitle: Text('Invited · ${i.role == 'viewer' ? 'can view' : 'can edit'} once they join'),
+                      trailing: busyOr(
+                        i.id,
+                        IconButton(
+                          tooltip: 'Cancel invite',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => _call(i.id, (api) async {
+                            await api.cancelInvite(i.id);
+                            ref.invalidate(invitesProvider);
+                          }),
+                        ),
+                      ),
+                    ),
                 ],
               ),
-              if (owner && others.isNotEmpty) ...[
+              if (owner) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(32, 16, 32, 8),
                   child: Text(
@@ -140,6 +165,15 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                 ),
                 SegmentedList(
                   children: [
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: scheme.secondaryContainer,
+                        child: Icon(Icons.person_add_alt, size: 20, color: scheme.onSecondaryContainer),
+                      ),
+                      title: const Text('Invite by email'),
+                      subtitle: const Text('Someone new to chit'),
+                      onTap: () => showInviteDialog(context, note: note.id, noteTitle: note.label),
+                    ),
                     for (final p in others)
                       ListTile(
                         leading: PersonAvatar(id: p.id),

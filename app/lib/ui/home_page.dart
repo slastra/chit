@@ -22,6 +22,7 @@ import 'create.dart';
 import 'expressive.dart';
 import 'feedback.dart';
 import 'haptics.dart';
+import 'invites_ui.dart';
 import 'labels_ui.dart';
 import 'layout.dart';
 import 'note_colors.dart';

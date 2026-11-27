@@ -58,15 +58,29 @@ final class SessionNotifier extends AsyncNotifier<Session?> {
     final api = ChitApi(server: server);
     final r = await api.login(email.trim(), password);
     api.close();
+    await _adopt(api.server, r);
+  }
+
+  /// Joins with an invite's [token]: makes the account and signs it in.
+  Future<void> join(String server, String token, String name, String password) async {
+    final api = ChitApi(server: server);
+    try {
+      await _adopt(api.server, await api.join(token, name.trim(), password));
+    } finally {
+      api.close();
+    }
+  }
+
+  Future<void> _adopt(String server, ({String token, Person user}) r) async {
     // Another account or server: start from a clean replica.
-    if (await _replica.meta('server') != api.server || await _replica.meta('user') != r.user.id) {
+    if (await _replica.meta('server') != server || await _replica.meta('user') != r.user.id) {
       await _replica.wipe();
     }
-    await _replica.setMeta('server', api.server);
+    await _replica.setMeta('server', server);
     await _replica.setMeta('user', r.user.id);
     await _replica.setMeta('user_json', jsonEncode(r.user.toJson()));
     await _replica.setMeta('token', r.token);
-    state = AsyncData((server: api.server, token: r.token, user: r.user, device: await _device()));
+    state = AsyncData((server: server, token: r.token, user: r.user, device: await _device()));
   }
 
   Future<void> saveToken(String token) async {

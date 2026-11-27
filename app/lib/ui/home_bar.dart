@@ -177,6 +177,11 @@ class _Account extends ConsumerWidget {
                 ],
               [
                 SegmentedMenuItem(
+                  icon: Icons.person_add_alt,
+                  label: 'Invite someone',
+                  onPressed: () => showInviteDialog(context),
+                ),
+                SegmentedMenuItem(
                   icon: Icons.settings_outlined,
                   label: 'Settings',
                   onPressed: () => showSettings(context),

@@ -17,10 +17,22 @@ import (
 
 const maxOps = 1000
 
-// Register mounts the routes under /api/chit, for signed-in users only.
+// Register mounts the routes under /api/chit, for signed-in users only,
+// except joining with an invite (/api/chit/join), and sets up mail from
+// the environment.
 func Register(app core.App) *Broker {
 	b := NewBroker()
+	app.OnBootstrap().BindFunc(func(e *core.BootstrapEvent) error {
+		if err := e.Next(); err != nil {
+			return err
+		}
+		return configureMail(e.App)
+	})
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		// whoever holds an invite's link, signed in or not
+		se.Router.GET("/api/chit/join/{token}", handleLookupInvite)
+		se.Router.POST("/api/chit/join/{token}", func(e *core.RequestEvent) error { return handleAcceptInvite(e, b) })
+
 		g := se.Router.Group("/api/chit")
 		g.Bind(apis.RequireAuth("users"))
 		g.POST("/ops", func(e *core.RequestEvent) error { return handleOps(e, b) })
@@ -35,6 +47,9 @@ func Register(app core.App) *Broker {
 			Bind(apis.BodyLimit(protocol.MaxAttachmentSize + 1<<20))
 		g.DELETE("/notes/{id}/members/{user}", func(e *core.RequestEvent) error { return handleUnshare(e, b) })
 		g.POST("/presence", func(e *core.RequestEvent) error { return handlePresence(e, b) })
+		g.POST("/invites", func(e *core.RequestEvent) error { return handleInvite(e, b) })
+		g.GET("/invites", handleInvites)
+		g.DELETE("/invites/{id}", handleCancelInvite)
 		return se.Next()
 	})
 	return b

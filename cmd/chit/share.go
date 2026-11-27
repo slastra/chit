@@ -87,3 +87,60 @@ func unshareCmd() *cobra.Command {
 		},
 	}
 }
+
+func inviteCmd() *cobra.Command {
+	var note string
+	var viewer bool
+	cmd := &cobra.Command{
+		Use:   "invite <email>",
+		Short: "Invite someone to chit by email (--note shares a note once they join)",
+		Long: "Invite someone to the server. The server emails them a link when it can send mail;\n" +
+			"the link is printed either way, to pass on yourself. An email that already has an\n" +
+			"account just gets the note shared.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			s, err := open(ctx)
+			if err != nil {
+				return err
+			}
+			noteID, title := "", ""
+			if note != "" {
+				snap, err := s.snapshot(ctx)
+				if err != nil {
+					return err
+				}
+				n, err := notes.FindNote(snap, note)
+				if err != nil {
+					return err
+				}
+				noteID, title = n.ID, notes.Title(n)
+			}
+			role := "editor"
+			if viewer {
+				role = "viewer"
+			}
+			r, err := s.c.Invite(ctx, args[0], noteID, role)
+			if err != nil {
+				return err
+			}
+			if jsonOut {
+				return printJSON(r)
+			}
+			switch {
+			case r.Existing && title != "":
+				fmt.Printf("%s already has an account; shared %s with them.\n", args[0], title)
+			case r.Existing:
+				fmt.Printf("%s already has an account.\n", args[0])
+			case r.Emailed:
+				fmt.Printf("Emailed an invite to %s. The link, if they need it:\n%s\n", args[0], r.Link)
+			default:
+				fmt.Printf("Send %s this link (it works for 7 days):\n%s\n", args[0], r.Link)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&note, "note", "", "a note to share with them once they join")
+	cmd.Flags().BoolVar(&viewer, "viewer", false, "share the note read-only")
+	return cmd
+}

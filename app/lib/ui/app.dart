@@ -15,6 +15,7 @@ import 'phone_notifications.dart';
 import 'share_in.dart';
 import 'home_page.dart';
 import 'layout.dart';
+import 'invite_page.dart';
 import 'login_page.dart';
 import 'note_page.dart';
 import 'note_routes.dart';
@@ -41,6 +42,8 @@ final _router = Provider<GoRouter>((ref) {
       final session = ref.read(sessionProvider);
       if (session.isLoading) return null;
       final signedIn = session.value != null;
+      // an invite's page works signed in or out (it says which)
+      if (state.matchedLocation.startsWith('/invite/')) return null;
       final atLogin = state.matchedLocation == '/login';
       if (!signedIn) return atLogin ? null : '/login';
       return atLogin ? '/' : null;
@@ -48,6 +51,7 @@ final _router = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/', builder: (_, _) => const HomePage()),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
+      GoRoute(path: '/invite/:token', builder: (_, state) => InvitePage(token: state.pathParameters['token']!)),
       // an attachment, full screen above everything, the detail pane too
       GoRoute(
         path: '/note/:id/file/:att',

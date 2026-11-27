@@ -35,7 +35,7 @@ func main() {
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "print JSON")
 	root.AddCommand(
 		loginCmd(), logoutCmd(), peopleCmd(), lsCmd(), showCmd(), newCmd(), addCmd(),
-		checkCmd(), rmCmd(), pinCmd(true), pinCmd(false), shareCmd(), unshareCmd(), watchCmd(),
+		checkCmd(), rmCmd(), pinCmd(true), pinCmd(false), shareCmd(), unshareCmd(), inviteCmd(), watchCmd(),
 		attachCmd(), getCmd(), detachCmd(), remindCmd(), statusCmd(),
 		&cobra.Command{
 			Use:   "version",

@@ -180,6 +180,48 @@ type Snapshot struct {
 	Attachments []Attachment `json:"attachments"`
 }
 
+// InviteRequest asks the server to invite someone by email, optionally
+// sharing a note with them once they join.
+type InviteRequest struct {
+	Email string `json:"email"`
+	Note  string `json:"note,omitempty"`
+	Role  string `json:"role,omitempty"`
+}
+
+// Invite is a pending invite, as its inviter sees it.
+type Invite struct {
+	ID      string `json:"id"`
+	Email   string `json:"email"`
+	Note    string `json:"note,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Expires string `json:"expires"`
+}
+
+// InviteResponse is what an invite made: the link to send (shown once),
+// whether the server emailed it, or, when the email already had an
+// account, that account (and the note shared with it).
+type InviteResponse struct {
+	Link     string  `json:"link,omitempty"`
+	Emailed  bool    `json:"emailed"`
+	Existing bool    `json:"existing,omitempty"`
+	User     string  `json:"user,omitempty"`
+	Invite   *Invite `json:"invite,omitempty"`
+}
+
+// InviteLookup is what the invite's page shows before joining.
+type InviteLookup struct {
+	Email   string `json:"email"`
+	Inviter string `json:"inviter"`
+	Note    string `json:"note,omitempty"` // the shared note's title
+	Expires string `json:"expires"`
+}
+
+// AcceptRequest joins with an invite.
+type AcceptRequest struct {
+	Name     string `json:"name"`
+	Password string `json:"password"`
+}
+
 type ShareRequest struct {
 	User string `json:"user"`
 	Role string `json:"role"`
