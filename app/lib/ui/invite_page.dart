@@ -72,114 +72,108 @@ class _InvitePageState extends ConsumerState<InvitePage> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final me = ref.watch(sessionProvider).value;
-    Widget headline(String text) => Text(text, style: theme.textTheme.headlineMedium);
     Widget lead(String text) =>
         Text(text, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant));
-    final big = authButton(context);
 
-    return AuthLayout(
-      child: FutureBuilder(
-        future: _invite,
-        builder: (context, snap) {
-          final List<Widget> children;
-          if (snap.connectionState != ConnectionState.done) {
-            children = [const SizedBox(height: 48), const Center(child: LoadingIndicator(size: 48))];
-          } else if (snap.data case final inv?) {
-            final who = inv.inviter.isEmpty ? 'Someone' : inv.inviter;
-            children = [
-              headline(inv.note.isEmpty ? '$who invited you' : '$who shared “${inv.note}” with you'),
-              const SizedBox(height: 8),
-              lead(
-                inv.note.isEmpty
-                    ? 'Make your account to join their chit.'
-                    : 'Make your account to see it, and join their chit.',
-              ),
-              const SizedBox(height: 28),
-              if (me != null) ...[
-                // already signed in here: joining would sign that account out
-                lead(
-                  'You’re signed in as ${me.user.display}. This invite is for ${inv.email}; '
-                  'sign out first to join with it.',
-                ),
-                const SizedBox(height: 32),
-                FilledButton(
-                  style: big,
-                  onPressed: () => unawaited(ref.read(sessionProvider.notifier).signOut()),
-                  child: const Text('Sign out'),
-                ),
-                const SizedBox(height: 8),
-                TextButton(onPressed: () => context.go('/'), child: const Text('Go to my notes')),
-              ] else
-                AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // the account's email, fixed: the invite is for it
-                      TextFormField(
-                        initialValue: inv.email,
-                        enabled: false,
-                        decoration: authField(context, 'Email', Icons.alternate_email),
-                        autofillHints: const [AutofillHints.username],
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _name,
-                        decoration: authField(context, 'Your name', Icons.person_outline, error: _nameError),
-                        textCapitalization: TextCapitalization.words,
-                        textInputAction: TextInputAction.next,
-                        autofillHints: const [AutofillHints.name],
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _password,
-                        decoration: authField(
-                          context,
-                          'Choose a password',
-                          Icons.key_outlined,
-                          error: _error,
-                          helper: 'At least 8 characters',
-                          suffix: IconButton(
-                            tooltip: _show ? 'Hide password' : 'Show password',
-                            icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                            onPressed: () => setState(() => _show = !_show),
-                          ),
-                        ),
-                        obscureText: !_show,
-                        autofillHints: const [AutofillHints.newPassword],
-                        onSubmitted: (_) => _join(),
-                      ),
-                      const SizedBox(height: 32),
-                      FilledButton(
-                        style: big,
-                        onPressed: _busy ? null : _join,
-                        child: _busy ? const LoadingIndicator(size: 32) : const Text('Join chit'),
-                      ),
-                    ],
-                  ),
-                ),
-            ];
-          } else {
-            // expired, used, cancelled, or the server is out of reach
-            final gone = snap.error is ApiError && (snap.error! as ApiError).status == 404;
-            children = [
-              headline(gone ? 'This invite has expired' : "Can't open this invite"),
-              const SizedBox(height: 8),
-              lead(
-                gone
-                    ? 'It was already used, cancelled, or is more than a week old. Ask for a new one.'
-                    : "The server didn't answer. Check your connection and open the link again.",
-              ),
-              const SizedBox(height: 32),
-              FilledButton.tonal(
-                style: big,
+    return FutureBuilder(
+      future: _invite,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const AuthLayout(
+            title: 'Opening your invite',
+            body: Padding(padding: EdgeInsets.all(24), child: Center(child: LoadingIndicator(size: 48))),
+          );
+        }
+        final inv = snap.data;
+        if (inv == null) {
+          // expired, used, cancelled, or the server is out of reach
+          final gone = snap.error is ApiError && (snap.error! as ApiError).status == 404;
+          return AuthLayout(
+            title: gone ? 'This invite has expired' : "Can't open this invite",
+            subtitle: gone
+                ? 'It was already used, cancelled, or is more than a week old. Ask for a new one.'
+                : "The server didn't answer. Check your connection and open the link again.",
+            actions: authActions(
+              primary: FilledButton(
                 onPressed: () => context.go(me == null ? '/login' : '/'),
                 child: Text(me == null ? 'Sign in instead' : 'Go to my notes'),
               ),
-            ];
-          }
-          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
-        },
-      ),
+            ),
+          );
+        }
+        final who = inv.inviter.isEmpty ? 'Someone' : inv.inviter;
+        final title = inv.note.isEmpty ? '$who invited you' : '$who shared “${inv.note}” with you';
+        if (me != null) {
+          // already signed in here: joining would sign that account out
+          return AuthLayout(
+            title: title,
+            body: lead(
+              'You’re signed in as ${me.user.display}. This invite is for ${inv.email}; '
+              'sign out first to join with it.',
+            ),
+            actions: authActions(
+              secondary: TextButton(onPressed: () => context.go('/'), child: const Text('Go to my notes')),
+              primary: FilledButton(
+                onPressed: () => unawaited(ref.read(sessionProvider.notifier).signOut()),
+                child: const Text('Sign out'),
+              ),
+            ),
+          );
+        }
+        return AuthLayout(
+          title: title,
+          subtitle: inv.note.isEmpty
+              ? 'Make your account to join their chit.'
+              : 'Make your account to see it, and join their chit.',
+          body: AutofillGroup(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // the account's email, fixed: the invite is for it
+                TextFormField(
+                  initialValue: inv.email,
+                  enabled: false,
+                  decoration: authField(context, 'Email', Icons.alternate_email),
+                  autofillHints: const [AutofillHints.username],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _name,
+                  decoration: authField(context, 'Your name', Icons.person_outline, error: _nameError),
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  autofillHints: const [AutofillHints.name],
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _password,
+                  decoration: authField(
+                    context,
+                    'Choose a password',
+                    Icons.key_outlined,
+                    error: _error,
+                    helper: 'At least 8 characters',
+                    suffix: IconButton(
+                      tooltip: _show ? 'Hide password' : 'Show password',
+                      icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                      onPressed: () => setState(() => _show = !_show),
+                    ),
+                  ),
+                  obscureText: !_show,
+                  autofillHints: const [AutofillHints.newPassword],
+                  onSubmitted: (_) => _join(),
+                ),
+              ],
+            ),
+          ),
+          actions: authActions(
+            primary: FilledButton(
+              onPressed: _busy ? null : _join,
+              child: _busy ? const LoadingIndicator(size: 24) : const Text('Join chit'),
+            ),
+          ),
+        );
+      },
     );
   }
 }

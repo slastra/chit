@@ -90,71 +90,58 @@ class _ResetPageState extends ConsumerState<ResetPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    Widget lead(String text) => Text(text, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant));
-    final big = authButton(context);
     final me = ref.watch(sessionProvider).value;
-
-    final List<Widget> children;
     if (_gone) {
-      children = [
-        Text('This link has expired', style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 8),
-        lead('Reset links work once, for a short while. Ask for a new one from the sign-in page.'),
-        const SizedBox(height: 32),
-        FilledButton.tonal(
-          style: big,
-          onPressed: () => context.go(me == null ? '/login' : '/'),
-          child: Text(me == null ? 'Back to sign in' : 'Go to my notes'),
-        ),
-      ];
-    } else {
-      children = [
-        Text('Choose a new password', style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 8),
-        lead('For ${_claims!.email}. Other devices signed in to this account will need the new one.'),
-        const SizedBox(height: 28),
-        AutofillGroup(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // for the password manager: which account this password is for
-              Offstage(
-                child: TextFormField(initialValue: _claims.email, autofillHints: const [AutofillHints.username]),
-              ),
-              TextField(
-                controller: _password,
-                autofocus: true,
-                decoration: authField(
-                  context,
-                  'New password',
-                  Icons.key_outlined,
-                  error: _error,
-                  helper: 'At least 8 characters',
-                  suffix: IconButton(
-                    tooltip: _show ? 'Hide password' : 'Show password',
-                    icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                    onPressed: () => setState(() => _show = !_show),
-                  ),
-                ),
-                obscureText: !_show,
-                autofillHints: const [AutofillHints.newPassword],
-                onSubmitted: (_) => unawaited(_save()),
-              ),
-            ],
+      return AuthLayout(
+        title: 'This link has expired',
+        subtitle: 'Reset links work once, for a short while. Ask for a new one from the sign-in page.',
+        actions: authActions(
+          primary: FilledButton(
+            onPressed: () => context.go(me == null ? '/login' : '/'),
+            child: Text(me == null ? 'Back to sign in' : 'Go to my notes'),
           ),
         ),
-        const SizedBox(height: 32),
-        FilledButton(
-          style: big,
-          onPressed: _busy ? null : () => unawaited(_save()),
-          child: _busy ? const LoadingIndicator(size: 32) : const Text('Save and sign in'),
-        ),
-      ];
+      );
     }
     return AuthLayout(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      title: 'Choose a new password',
+      subtitle: 'For ${_claims!.email}. Other devices signed in to this account will need the new one.',
+      body: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // for the password manager: which account this password is for
+            Offstage(
+              child: TextFormField(initialValue: _claims.email, autofillHints: const [AutofillHints.username]),
+            ),
+            TextField(
+              controller: _password,
+              autofocus: true,
+              decoration: authField(
+                context,
+                'New password',
+                Icons.key_outlined,
+                error: _error,
+                helper: 'At least 8 characters',
+                suffix: IconButton(
+                  tooltip: _show ? 'Hide password' : 'Show password',
+                  icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  onPressed: () => setState(() => _show = !_show),
+                ),
+              ),
+              obscureText: !_show,
+              autofillHints: const [AutofillHints.newPassword],
+              onSubmitted: (_) => unawaited(_save()),
+            ),
+          ],
+        ),
+      ),
+      actions: authActions(
+        primary: FilledButton(
+          onPressed: _busy ? null : () => unawaited(_save()),
+          child: _busy ? const LoadingIndicator(size: 24) : const Text('Save and sign in'),
+        ),
+      ),
     );
   }
 }

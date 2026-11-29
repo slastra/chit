@@ -131,8 +131,8 @@ regenerates everything else from them:
   (`docs/store/play-icon-512.png`).
 - Android's monochrome layer, the master in one color, which Android 13+
   tints from the wallpaper when themed icons are on.
-- The in-app mark's two-tone cuts, `chit-{cut}-face.svg`: the body in
-  `currentColor`, which the app sets from the color scheme, and a fixed face.
+- The in-app mark's full-color cuts, `chit-{cut}-color.svg`: the app icon's
+  swirl without its tile.
 
 On Linux, `app/tool/install-linux.sh` builds the app and installs it for the
 current user with a launcher entry and the icon.

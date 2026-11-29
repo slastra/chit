@@ -66,35 +66,27 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final scheme = theme.colorScheme;
     final host = Uri.tryParse(_server.text.trim())?.host;
     return AuthLayout(
-      child: AutofillGroup(
+      title: 'Sign in',
+      subtitle: 'to your household’s notes and lists',
+      // which server, as a chip: tap it to sign in somewhere else
+      header: InputChip(
+        avatar: const Icon(Icons.dns_outlined),
+        label: Text(host == null || host.isEmpty ? 'Choose a server' : host),
+        tooltip: 'Change server',
+        selected: _changeServer,
+        showCheckmark: false,
+        onPressed: () => setState(() => _changeServer = !_changeServer),
+      ),
+      body: AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Welcome back', style: theme.textTheme.headlineMedium),
-            const SizedBox(height: 8),
-            Text(
-              'Sign in to your household’s notes.',
-              style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 20),
-            // which server, as a chip: tap it to sign in somewhere else
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: InputChip(
-                avatar: const Icon(Icons.dns_outlined),
-                label: Text(host == null || host.isEmpty ? 'Choose a server' : host),
-                tooltip: 'Change server',
-                selected: _changeServer,
-                showCheckmark: false,
-                onPressed: () => setState(() => _changeServer = !_changeServer),
-              ),
-            ),
             AnimatedSize(
               duration: Durations.medium2,
               curve: Easing.emphasizedDecelerate,
               child: _changeServer
                   ? Padding(
-                      padding: const EdgeInsets.only(top: 16),
+                      padding: const EdgeInsets.only(bottom: 16),
                       child: TextField(
                         controller: _server,
                         decoration: authField(context, 'Server address', Icons.dns_outlined, error: _serverError),
@@ -105,7 +97,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     )
                   : const SizedBox(width: double.infinity),
             ),
-            const SizedBox(height: 24),
             TextField(
               controller: _email,
               decoration: authField(context, 'Email', Icons.alternate_email),
@@ -132,30 +123,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               autofillHints: const [AutofillHints.password],
               onSubmitted: (_) => _signIn(),
             ),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(
-                onPressed: () => showAdaptive<void>(
-                  context,
-                  build: (_, _) => _ForgotForm(server: _server.text.trim(), email: _email.text.trim()),
-                ),
-                child: const Text('Forgot password?'),
-              ),
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              style: authButton(context),
-              onPressed: _busy ? null : _signIn,
-              child: _busy ? const LoadingIndicator(size: 32) : const Text('Sign in'),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              'New here? Ask someone in your household to invite you.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
           ],
         ),
+      ),
+      actions: authActions(
+        secondary: TextButton(
+          onPressed: () => showAdaptive<void>(
+            context,
+            build: (_, _) => _ForgotForm(server: _server.text.trim(), email: _email.text.trim()),
+          ),
+          child: const Text('Forgot password?'),
+        ),
+        primary: FilledButton(
+          onPressed: _busy ? null : _signIn,
+          child: _busy ? const LoadingIndicator(size: 24) : const Text('Sign in'),
+        ),
+      ),
+      footnote: Text(
+        'New here? Ask someone in your household to invite you.',
+        style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
       ),
     );
   }
