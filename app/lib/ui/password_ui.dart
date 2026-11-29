@@ -14,10 +14,11 @@ import 'layout.dart';
 /// Changes the signed-in account's password: the current one, then the
 /// new. Other devices are signed out; this one stays in.
 Future<void> showChangePassword(BuildContext context) =>
-    showAdaptive<void>(context, build: (_, _) => const _ChangePassword());
+    showAdaptive<void>(context, build: (_, inDialog) => _ChangePassword(inDialog: inDialog));
 
 class _ChangePassword extends ConsumerStatefulWidget {
-  const _ChangePassword();
+  const _ChangePassword({required this.inDialog});
+  final bool inDialog;
 
   @override
   ConsumerState<_ChangePassword> createState() => _ChangePasswordState();
@@ -123,7 +124,8 @@ class _ChangePasswordState extends ConsumerState<_ChangePassword> {
               spacing: 8,
               children: [
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-                FilledButton(
+                adaptiveAction(
+                  inDialog: widget.inDialog,
                   onPressed: _busy ? null : () => unawaited(_save()),
                   child: _busy ? const LoadingIndicator(size: 24) : const Text('Change password'),
                 ),

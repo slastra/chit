@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'attachments.dart';
+import 'expressive.dart';
 import 'note_routes.dart';
 
 /// What a note made now starts with: the label being looked at, or a
@@ -195,13 +196,16 @@ class _NewNoteSplitButtonState extends State<NewNoteSplitButton> {
           onOpen: () => setState(() => _open = true),
           onClose: () => setState(() => _open = false),
           alignmentOffset: const Offset(0, 4),
+          style: segmentedMenuStyle,
           menuChildren: [
-            for (final kind in NewKind.values.where((k) => k != NewKind.note))
-              MenuItemButton(
-                leadingIcon: Icon(kind.icon),
-                onPressed: () => startNote(context, kind),
-                child: Text(kind.label),
-              ),
+            SegmentedMenu(
+              groups: [
+                [
+                  for (final kind in NewKind.values.where((k) => k != NewKind.note))
+                    SegmentedMenuItem(icon: kind.icon, label: kind.label, onPressed: () => startNote(context, kind)),
+                ],
+              ],
+            ),
           ],
           builder: (context, menu, _) => SpringValue(
             target: _open ? _outer : (_active(_trailing.value) ? _innerActive : _inner),
@@ -235,6 +239,39 @@ class _NewNoteSplitButtonState extends State<NewNoteSplitButton> {
       ],
     );
   }
+}
+
+/// The new-note button in the collapsed navigation rail: Material 3's FAB
+/// at the top of the rail, lowered (no resting shadow, as a FAB in a rail
+/// is), its menu of what a note can start as opening beside it.
+class RailNewNoteButton extends StatelessWidget {
+  const RailNewNoteButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    style: segmentedMenuStyle.copyWith(alignment: AlignmentDirectional.topEnd),
+    alignmentOffset: const Offset(8, 0),
+    menuChildren: [
+      SegmentedMenu(
+        groups: [
+          [
+            for (final kind in NewKind.values)
+              SegmentedMenuItem(icon: kind.icon, label: kind.label, onPressed: () => startNote(context, kind)),
+          ],
+        ],
+      ),
+    ],
+    builder: (context, menu, _) => FloatingActionButton(
+      heroTag: null,
+      tooltip: 'New note',
+      elevation: 0,
+      focusElevation: 0,
+      hoverElevation: 1,
+      highlightElevation: 0,
+      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+      child: const Icon(Icons.add),
+    ),
+  );
 }
 
 /// Material 3 Expressive FAB menu (Compose's FloatingActionButtonMenu and

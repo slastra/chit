@@ -72,11 +72,14 @@ class _Settings extends ConsumerWidget {
                 child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase()),
               ),
               title: Text(name),
-              subtitle: session == null ? null : Text(Uri.parse(session.server).host),
+              // the account, and the server it is on
+              subtitle: session == null ? null : Text('${session.user.email}\n${Uri.parse(session.server).host}'),
+              isThreeLine: true,
             ),
             ListTile(
               leading: const Icon(Icons.password),
               title: const Text('Change password'),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => showChangePassword(context),
             ),
             ListTile(

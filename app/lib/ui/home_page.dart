@@ -442,9 +442,10 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
     final expandedRail = wide && !_railCollapsed && width - NavRail.expandedWidth - detail >= 560;
     // margins: 16dp on compact windows, 24dp from medium up
     final margin = compact ? 16.0 : 24.0;
-    // the expanded rail holds the new-note button; otherwise it floats
+    // the rail holds the new-note button from medium width up; on a phone
+    // it floats
     final showFab =
-        !expandedRail &&
+        compact &&
         selected.isEmpty &&
         (_shelf == Shelf.notes || _shelf == Shelf.reminders || _shelf == Shelf.labeled);
     // snackbars float above the FAB (56dp and its 16dp margin), or the
@@ -536,6 +537,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
     final grid = MenuAnchor(
       key: _cardMenuKey,
       controller: _cardMenu,
+      style: segmentedMenuStyle,
       onClose: () {
         if (_menuNote != null) setState(() => _menuNote = null);
       },
@@ -696,7 +698,9 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
                 onMenu: wide
                     ? () => setState(() => _railCollapsed = !_railCollapsed)
                     : () => _scaffold.currentState?.openDrawer(),
-                footer: const Padding(padding: EdgeInsets.fromLTRB(20, 8, 20, 20), child: NewNoteSplitButton()),
+                header: expandedRail
+                    ? const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: NewNoteSplitButton())
+                    : const Center(child: RailNewNoteButton()),
               ),
             Expanded(
               // files dropped on the board start a note of their own
@@ -719,8 +723,8 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
           ],
         ),
       ),
-      // The FAB menu (Note, List, Link, Image), except beside the expanded
-      // rail, which has the split button at its foot. A selection puts its
+      // The FAB menu (Note, List, Link, Image) on a phone; wider, the rail
+      // holds the new-note button at its top. A selection puts its
       // toolbar in the FAB's place: the FAB shrinks away and the toolbar
       // grows in at the pane's center, on the scaffold's own FAB motion, so
       // snackbars and the mini player clear it as they clear the FAB.

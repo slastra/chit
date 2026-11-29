@@ -699,37 +699,46 @@ class _NotePageState extends ConsumerState<NotePage> {
                 onPressed: _exists ? archive : null,
               ),
               MenuAnchor(
+                style: segmentedMenuStyle,
                 builder: (context, ctl, _) => IconButton(
                   tooltip: 'More options',
                   icon: const Icon(Icons.more_vert),
                   onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
                 ),
                 menuChildren: [
-                  if (!roomy && _exists && note != null && (owned || shared))
-                    MenuItemButton(
-                      leadingIcon: Icon(shared ? Icons.group_outlined : Icons.person_add_alt_outlined),
-                      onPressed: () => showShareSheet(context, _id),
-                      child: Text(owned ? (shared ? 'Shared with' : 'Share') : 'Shared with you'),
-                    ),
-                  // labels are the reader's own, viewers' too
-                  if (!trashed)
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.label_outline),
-                      onPressed: _labelNote,
-                      child: Text(labels.isEmpty ? 'Add label' : 'Change labels'),
-                    ),
-                  if (owned && _exists)
-                    MenuItemButton(
-                      leadingIcon: Icon(trashed ? Icons.restore_from_trash_outlined : Icons.delete_outline),
-                      onPressed: trash,
-                      child: Text(trashed ? 'Restore' : 'Delete'),
-                    ),
-                  if (owned && trashed)
-                    MenuItemButton(
-                      leadingIcon: const Icon(Icons.delete_forever_outlined),
-                      onPressed: deleteForever,
-                      child: const Text('Delete forever'),
-                    ),
+                  SegmentedMenu(
+                    groups: [
+                      [
+                        if (!roomy && _exists && note != null && (owned || shared))
+                          SegmentedMenuItem(
+                            icon: shared ? Icons.group_outlined : Icons.person_add_alt_outlined,
+                            label: owned ? (shared ? 'Shared with' : 'Share') : 'Shared with you',
+                            onPressed: () => showShareSheet(context, _id),
+                          ),
+                        // labels are the reader's own, viewers' too
+                        if (!trashed)
+                          SegmentedMenuItem(
+                            icon: Icons.label_outline,
+                            label: labels.isEmpty ? 'Add label' : 'Change labels',
+                            onPressed: _labelNote,
+                          ),
+                      ],
+                      [
+                        if (owned && _exists)
+                          SegmentedMenuItem(
+                            icon: trashed ? Icons.restore_from_trash_outlined : Icons.delete_outline,
+                            label: trashed ? 'Restore' : 'Delete',
+                            onPressed: trash,
+                          ),
+                        if (owned && trashed)
+                          SegmentedMenuItem(
+                            icon: Icons.delete_forever_outlined,
+                            label: 'Delete forever',
+                            onPressed: deleteForever,
+                          ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
               const SizedBox(width: 4),

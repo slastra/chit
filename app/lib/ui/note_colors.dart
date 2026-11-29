@@ -107,9 +107,10 @@ class _ColorSheet extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+          // stretched, so the sheet spans the window like the others
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Color', style: theme.textTheme.titleMedium),
+            Text('Color', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 16),
             NoteSwatches(
               current: current,

@@ -69,8 +69,8 @@ mixin _NoteActions on ConsumerState<HomePage> {
     ];
     final n = ids.length;
     String count(String what) => n == 1 ? '1 note $what' : '$n notes $what';
-    MenuItemButton item(IconData icon, String label, VoidCallback run) =>
-        MenuItemButton(leadingIcon: Icon(icon), onPressed: run, child: Text(label));
+    Widget item(IconData icon, String label, VoidCallback run) =>
+        SegmentedMenuItem(icon: icon, label: label, onPressed: run);
 
     if (_shelf == Shelf.trash) {
       void restore() {
@@ -99,8 +99,12 @@ mixin _NoteActions on ConsumerState<HomePage> {
 
       if (menu) {
         return [
-          item(Icons.restore_from_trash_outlined, 'Restore', restore),
-          item(Icons.delete_forever_outlined, 'Delete forever', deleteForever),
+          SegmentedMenu(
+            groups: [
+              [item(Icons.restore_from_trash_outlined, 'Restore', restore)],
+              [item(Icons.delete_forever_outlined, 'Delete forever', deleteForever)],
+            ],
+          ),
         ];
       }
       return [
@@ -174,43 +178,52 @@ mixin _NoteActions on ConsumerState<HomePage> {
       final st = n == 1 ? lib.stateOf(ids.single) : null;
       final current = st == null || st.reminderDone ? null : reminderTime(st.reminder);
       return [
-        item(allPinned ? Icons.push_pin : Icons.push_pin_outlined, allPinned ? 'Unpin' : 'Pin', pin),
-        SubmenuButton(
-          leadingIcon: Icon(current == null ? Icons.add_alarm_outlined : Icons.alarm),
-          menuChildren: reminderMenuItems(context, current: current, onSet: remind, onClear: () => remind(null)),
-          child: const Text('Remind me'),
-        ),
-        SubmenuButton(
-          leadingIcon: const Icon(Icons.palette_outlined),
-          menuChildren: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: SizedBox(
-                width: 348, // two rows of six
-                child: NoteSwatches(
-                  current: color,
-                  onPick: (c) {
-                    setColor(c);
-                    _cardMenu.close();
-                  },
-                ),
+        SegmentedMenu(
+          groups: [
+            [
+              item(allPinned ? Icons.push_pin : Icons.push_pin_outlined, allPinned ? 'Unpin' : 'Pin', pin),
+              SubmenuButton(
+                leadingIcon: Icon(current == null ? Icons.add_alarm_outlined : Icons.alarm),
+                menuChildren: reminderMenuItems(context, current: current, onSet: remind, onClear: () => remind(null)),
+                child: const Text('Remind me'),
               ),
-            ),
+              SubmenuButton(
+                leadingIcon: const Icon(Icons.palette_outlined),
+                menuChildren: [
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: 348, // two rows of six
+                      child: NoteSwatches(
+                        current: color,
+                        onPick: (c) {
+                          setColor(c);
+                          _cardMenu.close();
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+                child: const Text('Background color'),
+              ),
+              item(Icons.label_outline, 'Labels', () => showLabelPicker(context, ids)),
+            ],
+            [
+              item(
+                allArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                allArchived ? 'Unarchive' : 'Archive',
+                archive,
+              ),
+              item(Icons.delete_outline, 'Delete', trash),
+            ],
+            [
+              if (!_selected.containsAll(ids))
+                item(Icons.check_circle_outline, 'Select', () => setState(() => _selected.addAll(ids)))
+              else
+                item(Icons.select_all, 'Select all', selectAll),
+            ],
           ],
-          child: const Text('Background color'),
         ),
-        item(Icons.label_outline, 'Labels', () => showLabelPicker(context, ids)),
-        item(
-          allArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
-          allArchived ? 'Unarchive' : 'Archive',
-          archive,
-        ),
-        item(Icons.delete_outline, 'Delete', trash),
-        const Divider(height: 9),
-        if (!_selected.containsAll(ids))
-          item(Icons.check_circle_outline, 'Select', () => setState(() => _selected.addAll(ids)))
-        else
-          item(Icons.select_all, 'Select all', selectAll),
       ];
     }
 
@@ -233,13 +246,14 @@ mixin _NoteActions on ConsumerState<HomePage> {
       selectedIcon: const Icon(Icons.unarchive_outlined),
       onPressed: archive,
     );
-    Widget more(List<Widget> items) => MenuAnchor(
+    Widget more(List<List<Widget>> groups) => MenuAnchor(
+      style: segmentedMenuStyle,
       builder: (context, ctl, _) => IconButton(
         tooltip: 'More options',
         icon: const Icon(Icons.more_vert),
         onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
       ),
-      menuChildren: items,
+      menuChildren: [SegmentedMenu(groups: groups)],
     );
 
     // pin, remind, color, labels, archive, More
@@ -252,20 +266,22 @@ mixin _NoteActions on ConsumerState<HomePage> {
       labelButton,
       archiveButton,
       more([
-        if (!showRemind)
-          item(
-            Icons.add_alarm_outlined,
-            'Remind me',
-            () => showReminderSheet(context, current: null, onSet: remind, onClear: () => remind(null)),
-          ),
-        if (!showColor)
-          item(
-            Icons.palette_outlined,
-            'Background color',
-            () => showColorSheet(context, current: color, onPick: setColor),
-          ),
-        item(Icons.delete_outline, 'Delete', trash),
-        item(Icons.select_all, 'Select all', selectAll),
+        [
+          if (!showRemind)
+            item(
+              Icons.add_alarm_outlined,
+              'Remind me',
+              () => showReminderSheet(context, current: null, onSet: remind, onClear: () => remind(null)),
+            ),
+          if (!showColor)
+            item(
+              Icons.palette_outlined,
+              'Background color',
+              () => showColorSheet(context, current: color, onPick: setColor),
+            ),
+          item(Icons.delete_outline, 'Delete', trash),
+        ],
+        [item(Icons.select_all, 'Select all', selectAll)],
       ]),
     ];
   }

@@ -120,7 +120,7 @@ class _Account extends ConsumerWidget {
           width: _width,
           child: SegmentedMenu(
             groups: [
-              // who is signed in, and where: a header, not something to press
+              // who is signed in: a header, not something to press
               [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
@@ -144,7 +144,7 @@ class _Account extends ConsumerWidget {
                               style: theme.textTheme.titleMedium?.copyWith(color: scheme.onSurface),
                             ),
                             Text(
-                              Uri.parse(session.server).host,
+                              session.user.email.isEmpty ? Uri.parse(session.server).host : session.user.email,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),

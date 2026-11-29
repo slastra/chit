@@ -88,11 +88,18 @@ class AddButton extends StatelessWidget {
     const icon = Icon(Icons.add_box_outlined);
     if (isExpanded(context)) {
       return MenuAnchor(
+        style: segmentedMenuStyle,
         builder: (context, ctl, _) =>
             IconButton(tooltip: 'Add', icon: icon, onPressed: () => ctl.isOpen ? ctl.close() : ctl.open()),
         menuChildren: [
-          for (final s in AddSource.offered)
-            MenuItemButton(leadingIcon: Icon(s.icon), onPressed: () => onPick(s), child: Text(s.label)),
+          SegmentedMenu(
+            groups: [
+              [
+                for (final s in AddSource.offered)
+                  SegmentedMenuItem(icon: s.icon, label: s.label, onPressed: () => onPick(s)),
+              ],
+            ],
+          ),
         ],
       );
     }

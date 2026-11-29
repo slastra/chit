@@ -87,3 +87,9 @@ Future<T?> showAdaptive<T>(
     ),
   };
 }
+
+/// The confirming action of a form shown with [showAdaptive]: a text button
+/// in a dialog, as Material 3's dialogs have, and a filled one on a sheet,
+/// where it is the form's one strong button.
+Widget adaptiveAction({required bool inDialog, required VoidCallback? onPressed, required Widget child}) =>
+    inDialog ? TextButton(onPressed: onPressed, child: child) : FilledButton(onPressed: onPressed, child: child);

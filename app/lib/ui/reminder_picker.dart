@@ -122,8 +122,8 @@ Future<void> showReminderSheet(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-          child: Text('Remind me', style: Theme.of(sheet).textTheme.titleMedium),
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          child: Text('Remind me', style: Theme.of(sheet).textTheme.headlineSmall),
         ),
         SegmentedList(
           children: [

@@ -10,6 +10,13 @@ String nameOf(List<Person> people, String id) {
   return p == null ? 'Someone' : p.display;
 }
 
+/// A person's email, when the server shows it (empty otherwise, and when
+/// it is already their name).
+String emailOf(List<Person> people, String id) {
+  final p = people.where((p) => p.id == id).firstOrNull;
+  return p == null || p.name.isEmpty ? '' : p.email;
+}
+
 /// A person's initial in a tonal circle. The container role is picked from
 /// their id, so each person keeps the same color everywhere.
 class PersonAvatar extends ConsumerWidget {

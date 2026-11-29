@@ -24,7 +24,8 @@ enum RailMode { collapsed, expanded, modal }
 ///   the edge, so icons sit on the same line in both forms
 /// - modal: the expanded rail on surface container, its end corners large,
 ///   at elevation level 2
-/// - the menu button on the app bar's line, 40dp between it and the items
+/// - the menu button on the app bar's line; under it the header (the
+///   FAB, or the extended FAB when expanded), then the items
 /// - the active item: a secondary container indicator, its icon on
 ///   secondary container, its label secondary; the rest on surface variant
 class NavRail extends ConsumerWidget {
@@ -35,7 +36,7 @@ class NavRail extends ConsumerWidget {
     required this.label,
     required this.onPick,
     required this.onMenu,
-    this.footer,
+    this.header,
   });
 
   final RailMode mode;
@@ -46,8 +47,9 @@ class NavRail extends ConsumerWidget {
   /// The menu button: expand, collapse, or close the modal.
   final VoidCallback onMenu;
 
-  /// Below the items of the expanded rail (the new-note split button).
-  final Widget? footer;
+  /// Under the menu button, above the items: the rail's FAB slot, where
+  /// the new-note button goes (Compose's WideNavigationRail header).
+  final Widget? header;
 
   static const collapsedWidth = 96.0;
   static const expandedWidth = 280.0;
@@ -143,7 +145,12 @@ class NavRail extends ConsumerWidget {
           // bar's center line across the two panes
           const SizedBox(height: 12),
           menu,
-          const SizedBox(height: 40),
+          if (header != null) ...[
+            const SizedBox(height: 16),
+            header!,
+            const SizedBox(height: 24),
+          ] else
+            const SizedBox(height: 40),
           Expanded(
             child: ListView.separated(
               padding: const EdgeInsets.only(bottom: 8),
@@ -152,7 +159,6 @@ class NavRail extends ConsumerWidget {
               itemBuilder: (_, i) => items[i],
             ),
           ),
-          if (footer != null && !collapsed) footer!,
         ],
       ),
     );

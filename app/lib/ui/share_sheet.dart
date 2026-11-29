@@ -95,7 +95,12 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                     ListTile(
                       leading: PersonAvatar(id: m.user),
                       title: Text('${nameOf(people, m.user)}${you(m.user)}'),
-                      subtitle: owner ? null : Text(m.role == 'viewer' ? 'Can view' : 'Can edit'),
+                      // the owner sets the role beside it; others read it here
+                      subtitle: owner
+                          ? (emailOf(people, m.user).isEmpty
+                                ? null
+                                : Text(emailOf(people, m.user), maxLines: 1, overflow: TextOverflow.ellipsis))
+                          : Text(m.role == 'viewer' ? 'Can view' : 'Can edit'),
                       trailing: !owner
                           ? null
                           : busyOr(
@@ -156,12 +161,10 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                 ],
               ),
               if (owner) ...[
+                // a list subheader, as Settings has them
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(32, 16, 32, 8),
-                  child: Text(
-                    'Add people',
-                    style: theme.textTheme.titleSmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
+                  padding: const EdgeInsets.fromLTRB(32, 20, 32, 8),
+                  child: Text('Add people', style: theme.textTheme.titleSmall?.copyWith(color: scheme.primary)),
                 ),
                 SegmentedList(
                   children: [

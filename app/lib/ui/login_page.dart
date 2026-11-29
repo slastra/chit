@@ -130,7 +130,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
         secondary: TextButton(
           onPressed: () => showAdaptive<void>(
             context,
-            build: (_, _) => _ForgotForm(server: _server.text.trim(), email: _email.text.trim()),
+            build: (_, inDialog) =>
+                _ForgotForm(server: _server.text.trim(), email: _email.text.trim(), inDialog: inDialog),
           ),
           child: const Text('Forgot password?'),
         ),
@@ -150,9 +151,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 /// Asks the server to email a reset link. Says the same whether or not the
 /// address has an account, as the server does.
 class _ForgotForm extends StatefulWidget {
-  const _ForgotForm({required this.server, required this.email});
+  const _ForgotForm({required this.server, required this.email, required this.inDialog});
   final String server;
   final String email;
+  final bool inDialog;
 
   @override
   State<_ForgotForm> createState() => _ForgotFormState();
@@ -236,12 +238,17 @@ class _ForgotFormState extends State<_ForgotForm> {
             children: [
               if (!_sent) ...[
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-                FilledButton(
+                adaptiveAction(
+                  inDialog: widget.inDialog,
                   onPressed: _busy ? null : _send,
                   child: _busy ? const LoadingIndicator(size: 24) : const Text('Send link'),
                 ),
               ] else
-                FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+                adaptiveAction(
+                  inDialog: widget.inDialog,
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Done'),
+                ),
             ],
           ),
         ],

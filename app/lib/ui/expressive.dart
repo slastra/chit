@@ -604,43 +604,59 @@ final segmentedMenuStyle = MenuStyle(
 /// group's rounder end.
 class SegmentedMenu extends StatelessWidget {
   const SegmentedMenu({super.key, required this.groups});
+
+  /// The groups, top to bottom; an empty one is left out.
   final List<List<Widget>> groups;
+
+  List<List<Widget>> get _groups => [
+    for (final g in groups)
+      if (g.isNotEmpty) g,
+  ];
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     const outer = Radius.circular(16), inner = Radius.circular(8);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 2,
-      children: [
-        for (final (g, items) in groups.indexed)
-          Material(
-            color: scheme.surfaceContainer,
-            elevation: 3,
-            shadowColor: scheme.shadow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.vertical(
-                top: g == 0 ? outer : inner,
-                bottom: g == groups.length - 1 ? outer : inner,
+    // an invisible 8dp at the end: a menu pushed against the window's edge
+    // keeps that much air, as Material's menus do (the popup itself is
+    // transparent, segmentedMenuStyle, so nothing shows there)
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 8, bottom: 8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 200),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 2,
+          children: [
+            for (final (g, items) in _groups.indexed)
+              Material(
+                color: scheme.surfaceContainer,
+                elevation: 3,
+                shadowColor: scheme.shadow,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(
+                    top: g == 0 ? outer : inner,
+                    bottom: g == _groups.length - 1 ? outer : inner,
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 2,
+                    children: [
+                      for (final (i, item) in items.indexed)
+                        _SegmentedMenuPlace(first: i == 0, last: i == items.length - 1, child: item),
+                    ],
+                  ),
+                ),
               ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Padding(
-              padding: const EdgeInsets.all(4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 2,
-                children: [
-                  for (final (i, item) in items.indexed)
-                    _SegmentedMenuPlace(first: i == 0, last: i == items.length - 1, child: item),
-                ],
-              ),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 }

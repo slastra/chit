@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
 import '../state/providers.dart';
+import 'auth_layout.dart';
 import 'expressive.dart';
 import 'feedback.dart';
 import 'layout.dart';
@@ -23,12 +24,13 @@ final invitesProvider = FutureProvider.autoDispose<List<Invite>>((ref) async {
 /// way if the mail goes astray. An email that already has an account just
 /// gets the note.
 Future<void> showInviteDialog(BuildContext context, {String note = '', String noteTitle = ''}) =>
-    showAdaptive<void>(context, build: (_, _) => _InviteForm(note: note, noteTitle: noteTitle));
+    showAdaptive<void>(context, build: (_, inDialog) => _InviteForm(note: note, noteTitle: noteTitle, inDialog: inDialog));
 
 class _InviteForm extends ConsumerStatefulWidget {
-  const _InviteForm({required this.note, required this.noteTitle});
+  const _InviteForm({required this.note, required this.noteTitle, required this.inDialog});
   final String note;
   final String noteTitle;
+  final bool inDialog;
 
   @override
   ConsumerState<_InviteForm> createState() => _InviteFormState();
@@ -117,12 +119,7 @@ class _InviteFormState extends ConsumerState<_InviteForm> {
               enabled: !_busy,
               keyboardType: TextInputType.emailAddress,
               autofillHints: const [AutofillHints.email],
-              decoration: InputDecoration(
-                labelText: 'Email',
-                prefixIcon: const Icon(Icons.alternate_email),
-                filled: true,
-                errorText: _error,
-              ),
+              decoration: authField(context, 'Email', Icons.alternate_email, error: _error),
               onSubmitted: (_) => _send(),
             )
           else if (done.link.isNotEmpty)
@@ -169,12 +166,17 @@ class _InviteFormState extends ConsumerState<_InviteForm> {
             children: [
               if (done == null) ...[
                 TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-                FilledButton(
+                adaptiveAction(
+                  inDialog: widget.inDialog,
                   onPressed: _busy ? null : () => unawaited(_send()),
                   child: _busy ? const LoadingIndicator(size: 24) : const Text('Send invite'),
                 ),
               ] else
-                FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+                adaptiveAction(
+                  inDialog: widget.inDialog,
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Done'),
+                ),
             ],
           ),
         ],
