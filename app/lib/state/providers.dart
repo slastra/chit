@@ -88,6 +88,22 @@ final class SessionNotifier extends AsyncNotifier<Session?> {
     if (state.value case final s?) state = AsyncData((server: s.server, token: token, user: s.user, device: s.device));
   }
 
+  /// Changes the password. The server signs every device out of the
+  /// account; this one signs straight back in with the new password, and
+  /// the running engine takes the new token, so syncing carries on.
+  Future<void> changePassword(String current, String next) async {
+    final s = state.value!;
+    final api = ChitApi(server: s.server, token: s.token);
+    try {
+      await api.changePassword(s.user.id, current, next);
+      final r = await api.login(s.user.email, next);
+      ref.read(engineProvider)?.api.token = r.token;
+      await saveToken(r.token);
+    } finally {
+      api.close();
+    }
+  }
+
   /// Signs out but keeps the replica, so signing back in is instant.
   Future<void> signOut() async {
     await _replica.setMeta('token', '');

@@ -19,7 +19,8 @@ const maxOps = 1000
 
 // Register mounts the routes under /api/chit, for signed-in users only,
 // except joining with an invite (/api/chit/join), and sets up mail from
-// the environment.
+// the environment. Password resets are PocketBase's own routes, with
+// chit's email.
 func Register(app core.App) *Broker {
 	b := NewBroker()
 	app.OnBootstrap().BindFunc(func(e *core.BootstrapEvent) error {
@@ -28,7 +29,9 @@ func Register(app core.App) *Broker {
 		}
 		return configureMail(e.App)
 	})
+	app.OnMailerRecordPasswordResetSend("users").BindFunc(resetMail)
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		se.Router.BindFunc(mailForReset)
 		// whoever holds an invite's link, signed in or not
 		se.Router.GET("/api/chit/join/{token}", handleLookupInvite)
 		se.Router.POST("/api/chit/join/{token}", func(e *core.RequestEvent) error { return handleAcceptInvite(e, b) })

@@ -10,6 +10,7 @@ import 'expressive.dart';
 import 'haptics.dart';
 import 'layout.dart';
 import 'labels_ui.dart';
+import 'password_ui.dart';
 
 /// Whether this phone tells of other people's edits to shared notes.
 final _notifyActivityProvider = FutureProvider<bool>((ref) => activityEnabled(ref.watch(replicaProvider)));
@@ -72,6 +73,11 @@ class _Settings extends ConsumerWidget {
               ),
               title: Text(name),
               subtitle: session == null ? null : Text(Uri.parse(session.server).host),
+            ),
+            ListTile(
+              leading: const Icon(Icons.password),
+              title: const Text('Change password'),
+              onTap: () => showChangePassword(context),
             ),
             ListTile(
               leading: const Icon(Icons.logout),

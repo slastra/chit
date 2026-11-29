@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"html"
+	"net/http"
 	"net/mail"
 	"os"
 	"strings"
@@ -81,29 +82,64 @@ func sendInvite(app core.App, inviter *core.Record, to, link, noteTitle string) 
 		subject = who + " shared “" + noteTitle + "” with you on chit"
 		lead = who + " shared “" + noteTitle + "” with you on chit, the notes and lists app your household shares."
 	}
-	text := lead + "\n\nJoin here:\n" + link + "\n\nThe link works for 7 days. If you weren't expecting this, you can ignore it.\n"
-
-	e := html.EscapeString
-	body := `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f8ec;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#1c2414">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
-<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;background:#ffffff;border-radius:24px;padding:32px">
-<tr><td style="font-size:28px;font-weight:700;color:#314f0f;padding-bottom:16px">chit</td></tr>
-<tr><td style="font-size:17px;line-height:1.5;padding-bottom:24px">` + e(lead) + `</td></tr>
-<tr><td style="padding-bottom:24px"><a href="` + e(link) + `" style="display:inline-block;background:#4f7a26;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:14px 28px;border-radius:999px">Join chit</a></td></tr>
-<tr><td style="font-size:14px;line-height:1.5;color:#5b6b4c">The link works for 7 days. If the button doesn't work, open this address:<br><a href="` + e(link) + `" style="color:#3e6219;word-break:break-all">` + e(link) + `</a></td></tr>
-<tr><td style="font-size:13px;line-height:1.5;color:#7a8670;padding-top:24px">If you weren't expecting this, you can ignore it.</td></tr>
-</table></td></tr></table></body></html>`
+	html, text := letter(lead, "Join chit", link, "The link works for 7 days.", "If you weren't expecting this, you can ignore it.")
 
 	s := app.Settings()
 	msg := &mailer.Message{
 		From:    mail.Address{Name: s.Meta.SenderName, Address: s.Meta.SenderAddress},
 		To:      []mail.Address{{Address: to}},
 		Subject: subject,
-		HTML:    body,
+		HTML:    html,
 		Text:    text,
 	}
 	if addr := inviter.Email(); addr != "" {
 		msg.Headers = map[string]string{"Reply-To": (&mail.Address{Name: who, Address: addr}).String()}
 	}
 	return app.NewMailClient().Send(msg)
+}
+
+// resetMail rewrites PocketBase's password reset email: chit's look, and
+// a link to the app's own reset page (/reset/{token}) rather than the
+// admin UI's.
+func resetMail(e *core.MailerRecordEvent) error {
+	token, _ := e.Meta["token"].(string)
+	link := strings.TrimRight(e.App.Settings().Meta.AppURL, "/") + "/reset/" + token
+	mins := e.Record.Collection().PasswordResetToken.Duration / 60
+	html, text := letter(
+		"Someone asked to reset the password for your chit account, "+e.Record.Email()+".",
+		"Choose a new password", link,
+		fmt.Sprintf("The link works once, for %d minutes.", mins),
+		"If it wasn't you, ignore this email. Your password stays as it is.",
+	)
+	e.Message.Subject = "Reset your chit password"
+	e.Message.HTML = html
+	e.Message.Text = text
+	return e.Next()
+}
+
+// letter is chit's email: a line saying what happened, one button, the
+// link spelled out for when the button doesn't work, and a closing note.
+func letter(lead, button, link, expires, closing string) (htmlBody, text string) {
+	text = lead + "\n\n" + button + ":\n" + link + "\n\n" + expires + " " + closing + "\n"
+	e := html.EscapeString
+	htmlBody = `<!doctype html><html><body style="margin:0;padding:32px 16px;background:#f4f8ec;font-family:-apple-system,'Segoe UI',Roboto,sans-serif;color:#1c2414">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:480px;background:#ffffff;border-radius:24px;padding:32px">
+<tr><td style="font-size:28px;font-weight:700;color:#314f0f;padding-bottom:16px">chit</td></tr>
+<tr><td style="font-size:17px;line-height:1.5;padding-bottom:24px">` + e(lead) + `</td></tr>
+<tr><td style="padding-bottom:24px"><a href="` + e(link) + `" style="display:inline-block;background:#4f7a26;color:#ffffff;text-decoration:none;font-weight:600;font-size:16px;padding:14px 28px;border-radius:999px">` + e(button) + `</a></td></tr>
+<tr><td style="font-size:14px;line-height:1.5;color:#5b6b4c">` + e(expires) + ` If the button doesn't work, open this address:<br><a href="` + e(link) + `" style="color:#3e6219;word-break:break-all">` + e(link) + `</a></td></tr>
+<tr><td style="font-size:13px;line-height:1.5;color:#7a8670;padding-top:24px">` + e(closing) + `</td></tr>
+</table></td></tr></table></body></html>`
+	return htmlBody, text
+}
+
+// mailForReset answers a reset request with 503 when the server can't send
+// mail, whether or not the address has an account, so the app can say so
+// and nothing about who is signed up leaks.
+func mailForReset(e *core.RequestEvent) error {
+	if e.Request.Method == http.MethodPost && e.Request.URL.Path == "/api/collections/users/request-password-reset" && !mailReady(e.App) {
+		return e.Error(http.StatusServiceUnavailable, "This server can't send email, so it can't reset passwords. Ask whoever runs it.", nil)
+	}
+	return e.Next()
 }

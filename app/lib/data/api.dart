@@ -335,6 +335,41 @@ final class ChitApi {
     return (token: j['token']! as String, user: Person.fromJson((j['record']! as Map).cast()));
   }
 
+  /// Emails [email] a link to choose a new password, if it has an account.
+  /// The answer is the same either way, so it says nothing about who is
+  /// signed up; a server that can't send mail answers 503.
+  Future<void> requestPasswordReset(String email) async {
+    await _send('POST', '/api/collections/users/request-password-reset', body: {'email': email}, asDevice: false);
+  }
+
+  /// Sets a new password with a reset link's [token]. Every device signed
+  /// in to the account is signed out.
+  Future<void> confirmPasswordReset(String token, String password) async {
+    await _send(
+      'POST',
+      '/api/collections/users/confirm-password-reset',
+      body: {'token': token, 'password': password, 'passwordConfirm': password},
+      asDevice: false,
+    );
+  }
+
+  /// Changes [user]'s password, given the [current] one. The server then
+  /// refuses every token it issued for the account, this one included.
+  Future<void> changePassword(String user, String current, String next) async {
+    try {
+      await _send(
+        'PATCH',
+        '/api/collections/users/records/$user',
+        body: {'oldPassword': current, 'password': next, 'passwordConfirm': next},
+        asDevice: false,
+      );
+    } on ApiError catch (e) {
+      // the one thing the form doesn't check itself
+      if (e.status == 400) throw const ApiError(400, 'That isn’t your current password.');
+      rethrow;
+    }
+  }
+
   /// Follows the change stream from [since] until the connection ends (the
   /// caller reconnects) or the subscription is cancelled, which closes the
   /// connection. One that stays silent for two missed pings counts as dead.
