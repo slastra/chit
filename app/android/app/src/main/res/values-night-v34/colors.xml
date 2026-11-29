@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the system's own surface, which the app wears (MainActivity.systemScheme) -->
+    <color name="launch_surface">@android:color/system_surface_dark</color>
+</resources>

@@ -10,12 +10,14 @@ import '../data/media.dart';
 import '../data/sync.dart';
 import '../state/providers.dart';
 import 'audio_player.dart';
+import 'brand.dart';
 import 'feedback.dart';
 import 'phone_notifications.dart';
 import 'share_in.dart';
 import 'home_page.dart';
 import 'layout.dart';
 import 'invite_page.dart';
+import 'launch_screen.dart';
 import 'reset_page.dart';
 import 'login_page.dart';
 import 'note_page.dart';
@@ -119,15 +121,44 @@ class _ChitAppState extends ConsumerState<ChitApp> {
   /// Shares that came in before there was anyone signed in to keep them.
   final _held = <Shared>[];
 
+  /// Whether the app is past its boot screen.
+  bool _ready = false;
+
+  /// A note asked for before the pages were there (a notification tapped
+  /// to launch the app), opened once they are.
+  String? _pendingOpen;
+
+  /// Whether the first frame is still held for the colors.
+  bool _frameHeld = true;
+  Timer? _frameTimeout;
+
+  /// Lets the first frame draw; once, whichever comes first, the colors or
+  /// the timeout.
+  void _release() {
+    if (!_frameHeld) return;
+    _frameHeld = false;
+    _frameTimeout?.cancel();
+    WidgetsBinding.instance.allowFirstFrame();
+    // the web page's own launch screen, under the app by now
+    WidgetsBinding.instance.addPostFrameCallback((_) => Timer(const Duration(milliseconds: 300), removeLaunchScreen));
+  }
+
   /// Opens a note from outside the pages (a notification).
   void _open(String location) {
     final context = _rootNavigator.currentContext;
-    if (context != null) unawaited(openNote(context, location));
+    if (context != null) {
+      unawaited(openNote(context, location));
+    } else {
+      _pendingOpen = location;
+    }
   }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.deferFirstFrame();
+    _frameTimeout = Timer(const Duration(seconds: 2), _release);
+
     _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(systemSchemeProvider));
     _inbox.start();
     unawaited(_notifications.start());
@@ -138,6 +169,7 @@ class _ChitAppState extends ConsumerState<ChitApp> {
     _inbox.stop();
     _notifications.stop();
     _lifecycle.dispose();
+    _release();
     super.dispose();
   }
 
@@ -183,32 +215,77 @@ class _ChitAppState extends ConsumerState<ChitApp> {
     ref.listen(syncStatusProvider, (_, next) {
       if (next.value?.phase == SyncPhase.signedOut) ref.read(sessionProvider.notifier).signOut();
     });
-    final spec = ref.watch(themeSpecProvider).value;
-    final system = ref.watch(systemSchemeProvider).value;
+    final spec = ref.watch(themeSpecProvider);
+    final system = ref.watch(systemSchemeProvider);
+    // Starting up: the colors, who is signed in, and (when someone is) the
+    // notes on this device. Until the colors are known nothing is drawn,
+    // so the launch screen (Android's splash, the web page's) stays up
+    // rather than a frame in the wrong colors; until the rest is, the boot
+    // screen does, rather than a flash of the board or sign-in.
+    final session = ref.watch(sessionProvider.select((s) => (known: s.hasValue || s.hasError, user: s.value != null)));
+    final notes = ref.watch(libraryProvider.select((l) => l.hasValue));
+    if (_frameHeld && (spec.hasValue || spec.hasError) && (system.hasValue || system.hasError)) {
+      scheduleMicrotask(_release);
+    }
+    final ready = session.known && (!session.user || notes);
+    if (ready && !_ready) {
+      _ready = true;
+      // a notification tapped to launch the app opens its note now
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final pending = _pendingOpen;
+        _pendingOpen = null;
+        if (pending != null) _open(pending);
+      });
+    }
     return DynamicColorBuilder(
       builder: (light, dark) => MaterialApp.router(
         title: 'chit',
         // the mini player docks below everything, snackbars included
-        builder: (context, child) => AudioDock(
-          navigatorKey: _rootNavigator,
-          child: SnackbarHost(child: child ?? const SizedBox.shrink()),
+        builder: (context, child) => AnimatedSwitcher(
+          duration: Durations.medium2,
+          switchInCurve: Easing.standardDecelerate,
+          switchOutCurve: Easing.standardAccelerate,
+          child: ready
+              ? AudioDock(
+                  key: const ValueKey('app'),
+                  navigatorKey: _rootNavigator,
+                  child: SnackbarHost(child: child ?? const SizedBox.shrink()),
+                )
+              : const BootScreen(key: ValueKey('boot')),
         ),
         debugShowCheckedModeBanner: false,
         // Where the colors come from, first match wins: the desktop's theme
         // file (it decides light or dark itself); Android's own scheme, as
         // is; the wallpaper palette (older Android); chit's seed.
-        theme: spec != null
-            ? buildTheme(null, spec.brightness, spec)
-            : system != null
-            ? themeFor(system.light)
-            : buildTheme(light, Brightness.light),
-        darkTheme: spec != null
-            ? buildTheme(null, spec.brightness, spec)
-            : system != null
-            ? themeFor(system.dark)
-            : buildTheme(dark, Brightness.dark),
+        theme: _theme(spec.value, system.value?.light, light, Brightness.light),
+        darkTheme: _theme(spec.value, system.value?.dark, dark, Brightness.dark),
         routerConfig: ref.watch(_router),
       ),
     );
   }
+
+  static ThemeData _theme(ThemeSpec? spec, ColorScheme? system, ColorScheme? palette, Brightness b) => spec != null
+      ? buildTheme(null, spec.brightness, spec)
+      : system != null
+      ? themeFor(system)
+      : buildTheme(palette, b);
+}
+
+/// What shows while the app finds who is signed in and loads the notes on
+/// this device: chit's mark, centered on the surface, where Android's
+/// splash and the web page's had it, so the one gives way to the other
+/// without a jump. Usually it is never seen; the first frame waits for
+/// most of this.
+class BootScreen extends StatelessWidget {
+  const BootScreen({super.key});
+
+  /// The mark's size here, on Android's splash (splash_icon.xml) and the
+  /// web page's (index.html).
+  static const markSize = 128.0;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Theme.of(context).colorScheme.surface,
+    child: const Center(child: ChitMark(size: markSize, semanticLabel: null)),
+  );
 }

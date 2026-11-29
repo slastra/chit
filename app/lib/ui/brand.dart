@@ -28,3 +28,12 @@ class ChitMark extends StatelessWidget {
     excludeFromSemantics: semanticLabel == null,
   );
 }
+
+/// Loads the full-color mark ahead of the first frame, so the boot screen
+/// and the sign-in page draw it at once rather than a frame later.
+Future<void> precacheChitMark() async {
+  for (final size in const [64.0, 32.0]) {
+    final loader = SvgAssetLoader(ChitMark._asset(size));
+    await svg.cache.putIfAbsent(loader.cacheKey(null), () => loader.loadBytes(null));
+  }
+}

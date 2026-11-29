@@ -653,10 +653,22 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
                     ? Padding(
                         padding: const EdgeInsets.only(left: _checkOverhang),
                         child: firstSync
-                            // the first load: Material's loading indicator, where the notes will be
-                            ? const Padding(
-                                padding: EdgeInsets.only(top: 120),
-                                child: Center(child: LoadingIndicator(contained: true)),
+                            // the first load on this device: Material's loading
+                            // indicator, where the notes will be, and what it waits for
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 120),
+                                child: Column(
+                                  children: [
+                                    const LoadingIndicator(contained: true),
+                                    const SizedBox(height: 20),
+                                    Text(
+                                      'Getting your notes',
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                        color: theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               )
                             : _Empty(shelf: _shelf, searching: _narrowed),
                       )
