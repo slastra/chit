@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'theme_spec.dart';
@@ -13,14 +14,17 @@ ThemeData buildTheme(ColorScheme? dynamicScheme, Brightness brightness, [ThemeSp
     ? themeFor(spec.scheme(seed), spec)
     : themeFor(
         dynamicScheme?.harmonized(brightness) ??
-            // nothing to follow (the web, a desktop with no theme file):
-            // chit's blue as Android builds a scheme from a wallpaper. The
-            // Expressive variant rotates hues on purpose, which from one
-            // seed came out green and pink
+            // nothing to follow (the web, a desktop with no theme file).
+            // The web is neutral: Material's monochrome scheme, black on
+            // white or white on black, so the notes' own colors carry the
+            // color. A desktop without a theme file gets chit's blue as
+            // Android builds a scheme from a wallpaper (the Expressive
+            // variant rotates hues on purpose, which from one seed came
+            // out green and pink).
             ColorScheme.fromSeed(
               seedColor: seed,
               brightness: brightness,
-              dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
+              dynamicSchemeVariant: kIsWeb ? DynamicSchemeVariant.monochrome : DynamicSchemeVariant.tonalSpot,
             ),
       );
 
