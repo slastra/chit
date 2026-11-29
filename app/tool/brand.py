@@ -1,28 +1,37 @@
 #!/usr/bin/env python3
-"""Every platform icon from the mark's masters in assets/brand/.
+"""Every platform icon, and the in-app mark's two-tone cuts, from the
+mark's masters in assets/brand/.
 
     python3 tool/brand.py          # from app/; needs rsvg-convert
 
-The treatment is tonal: the mark in on-primary-container on a
-primary-container tile. Static icons (Android, web, the Linux fallback) use
-chit's default scheme, the seed the app falls back to without wallpaper or
-desktop colors; where a platform can recolor, it does: Android 13+ themes the
-monochrome layer from the wallpaper, the favicon follows light and dark, and
-on the desk tint renders the Linux icon from the desktop scheme
-(README, "Icon and mark", has how).
+The app icon is full color: a caramel swirl with a face on a dark chocolate
+tile, lit by a soft warm glow. Android also gets a one-color layer (the
+master as it is, face cut out) that Android 13+ tints from the wallpaper
+when themed icons are on.
+
+In the app the mark is two-tone (chit-{cut}-face.svg): the body in
+`currentColor`, which the app sets from the color scheme, and a fixed face
+(dark eyes with white catchlights, a dark mouth), so it reads the same on
+any background.
 """
 import pathlib, re, subprocess
 
 APP = pathlib.Path(__file__).resolve().parent.parent
 BRAND = APP / 'assets/brand'
 
-# chit's default scheme, tonal pair (ColorScheme.fromSeed(0xFF4F7CAC),
-# Expressive variant): primaryContainer / onPrimaryContainer
-LIGHT = ('#c8ef9d', '#314f0f')
-DARK = ('#314f0f', '#c8ef9d')
+# dark chocolate
+TILE = ('#2a1710', '#110906')  # top to bottom
+GLOW = '#e8a874'  # warm light behind the swirl, at 30%
+BODY = ('#c4875a', '#94582f')
+TIER = ('#7a4524', '#63371c')  # the base, a shade deeper
+EYE, MOUTH, CATCHLIGHT = '#16100b', '#2e160a', '#ffffff'
+CHEEK, TONGUE = '#f59aa6', '#f27d8f'
 
 TILE_RADIUS = 0.22  # the rounded-square tile, as ChitTile draws it
 MARK_ON_TILE = 0.6875  # the mark's 256 canvas inside a tile
+# The swirl's weight sits in its wide base, so centered by its box it looks
+# low. Lifted this far (in a 256 tile) it looks centered.
+LIFT = -8
 
 
 def paths(cut):
@@ -31,24 +40,67 @@ def paths(cut):
     return [(m.group(2), 'evenodd' in m.group(1)) for m in re.finditer(r'<path([^>]*?) d="([^"]+)"', svg)]
 
 
-def mark_group(cut, ink, scale, dx, dy):
-    body = ''.join(
-        f'<path fill="{ink}"{" fill-rule=\"evenodd\"" if eo else ""} d="{d}"/>' for d, eo in paths(cut)
-    )
-    return f'<g transform="translate({dx:g} {dy:g}) scale({scale:g})">{body}</g>'
+def parts(cut):
+    """The master taken apart: the body's outline, what is cut out of it
+    (eyes, mouth, cheeks), the base, and the extras drawn on the face
+    (catchlights, tongue), each with what it is."""
+    (body, _), (tier, _), *extras = paths(cut)
+    outline, *holes = ['M' + p for p in body.split('M')[1:]]
+    face = []
+    for h in holes:
+        arc = re.search(r'A ([\d.]+) ([\d.]+)', h)
+        if arc and arc.group(1) != arc.group(2):
+            face.append((h, 'cheek'))  # an ellipse
+        elif arc:
+            face.append((h, 'eye'))
+        else:
+            face.append((h, 'mouth'))
+    for d, _ in extras:
+        face.append((d, 'catchlight' if ' A ' in d else 'tongue'))
+    return outline, tier, face
 
 
-def tile_svg(cut, tile, ink, bleed=False, mark=MARK_ON_TILE):
-    """A 256 tile: rounded square, or full bleed for masked icons."""
-    bg = (
-        f'<rect width="256" height="256" fill="{tile}"/>'
-        if bleed
-        else f'<rect width="256" height="256" rx="{256 * TILE_RADIUS:g}" fill="{tile}"/>'
+FACE = {'eye': EYE, 'mouth': MOUTH, 'cheek': CHEEK, 'tongue': TONGUE, 'catchlight': CATCHLIGHT}
+
+
+def face_paths(face):
+    # drawn over the solid body, not into holes in it: no seam of the
+    # background around the eyes at small sizes
+    return ''.join(f'<path fill="{FACE[k]}" d="{d}"/>' for d, k in face)
+
+
+def color_mark(cut, gid):
+    """(defs, body) of the full-color mark on its 256 canvas."""
+    outline, tier, face = parts(cut)
+    defs = (
+        f'<linearGradient id="{gid}b" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{BODY[0]}"/><stop offset="1" stop-color="{BODY[1]}"/></linearGradient>'
+        f'<linearGradient id="{gid}t" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{TIER[0]}"/><stop offset="1" stop-color="{TIER[1]}"/></linearGradient>'
     )
+    body = f'<path fill="url(#{gid}b)" d="{outline}"/><path fill="url(#{gid}t)" d="{tier}"/>' + face_paths(face)
+    return defs, body
+
+
+def tile_svg(cut='full', shape='rounded', mark=MARK_ON_TILE, size=256):
+    """The icon on a 256 canvas: a rounded-square tile, or full bleed for
+    icons the platform masks itself."""
+    defs, body = color_mark(cut, 'm')
+    glow_y = (0.56 * 256 + LIFT) / 256
+    defs += (
+        f'<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{TILE[0]}"/><stop offset="1" stop-color="{TILE[1]}"/></linearGradient>'
+        f'<radialGradient id="glow" cx=".5" cy="{glow_y:.3f}" r=".44">'
+        f'<stop offset="0" stop-color="{GLOW}" stop-opacity=".3"/>'
+        f'<stop offset="1" stop-color="{GLOW}" stop-opacity="0"/></radialGradient>'
+    )
+    rx = '' if shape == 'bleed' else f' rx="{256 * TILE_RADIUS:g}"'
     off = 256 * (1 - mark) / 2
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>chit</title>'
-        f'{bg}{mark_group(cut, ink, mark, off, off)}</svg>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="{size}" height="{size}">'
+        f'<title>chit</title><defs>{defs}</defs>'
+        f'<rect width="256" height="256"{rx} fill="url(#bg)"/><rect width="256" height="256"{rx} fill="url(#glow)"/>'
+        f'<g transform="translate({off:g} {off + LIFT:g}) scale({mark:g})">{body}</g></svg>'
     )
 
 
@@ -57,86 +109,111 @@ def png(svg, out, size):
     subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), '-o', str(out)], input=svg.encode(), check=True)
 
 
+def face_cuts():
+    """The in-app mark: body in currentColor, the face fixed."""
+    for cut in ('full', 'icon', 'tiny'):
+        outline, tier, face = parts(cut)
+        (BRAND / f'chit-{cut}-face.svg').write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">\n<title>chit</title>\n'
+            '<!-- generated by tool/brand.py from chit-' + cut + '.svg -->\n'
+            f'<path fill="currentColor" d="{outline}"/>\n<path fill="currentColor" d="{tier}"/>\n'
+            + face_paths(face).replace('/><', '/>\n<') + '\n</svg>\n'
+        )
+
+
+# Adaptive icons: a 108dp canvas whose middle 72dp is what a launcher shows,
+# cut to its own shape; the 66dp circle in the middle always shows. The
+# 72dp window is drawn like the 256 tile above.
+DPI = {'mdpi': 1, 'hdpi': 1.5, 'xhdpi': 2, 'xxhdpi': 3, 'xxxhdpi': 4}
+
+
+def adaptive_layer(which):
+    defs, body = color_mark('full', 'm')
+    k = 72 / 256
+    if which == 'foreground':
+        s = k * MARK_ON_TILE
+        off = 54 - 128 * s
+        inner = f'<g transform="translate({off:g} {off + LIFT * k:g}) scale({s:g})">{body}</g>'
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><defs>{defs}</defs>{inner}</svg>')
+    # background: the tile's gradient and glow, laid out on the 72dp window
+    cy = 18 + (0.56 * 256 + LIFT) * k
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108"><defs>'
+        f'<linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="18" x2="0" y2="90">'
+        f'<stop offset="0" stop-color="{TILE[0]}"/><stop offset="1" stop-color="{TILE[1]}"/></linearGradient>'
+        f'<radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="54" cy="{cy:g}" r="{0.44 * 72:g}">'
+        f'<stop offset="0" stop-color="{GLOW}" stop-opacity=".3"/>'
+        f'<stop offset="1" stop-color="{GLOW}" stop-opacity="0"/></radialGradient></defs>'
+        '<rect width="108" height="108" fill="url(#bg)"/><rect width="108" height="108" fill="url(#glow)"/></svg>'
+    )
+
+
 def android():
     res = APP / 'android/app/src/main/res'
-    # Adaptive icon: a 108dp canvas whose middle 66dp circle always shows.
-    # The mark's 256 canvas at 0.21 (54dp) keeps its widest points, the base's
-    # lower corners, inside that circle under every launcher mask.
-    k, off = 0.21, (108 - 256 * 0.21) / 2
+    for dpi, x in DPI.items():
+        for layer in ('foreground', 'background'):
+            png(adaptive_layer(layer), res / f'mipmap-{dpi}/ic_launcher_{layer}.png', round(108 * x))
+        # before Android 8: the rounded-square tile as a bitmap
+        png(tile_svg(), res / f'mipmap-{dpi}/ic_launcher.png', round(48 * x))
 
-    def vector(color):
-        group = ''.join(
-            f'\n        <path android:fillColor="{color}"{" android:fillType=\"evenOdd\"" if eo else ""}\n'
-            f'            android:pathData="{d}"/>'
-            for d, eo in paths('icon')
-        )
-        return (
-            '<?xml version="1.0" encoding="utf-8"?>\n'
-            '<!-- generated by tool/brand.py -->\n'
-            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            '    android:width="108dp" android:height="108dp"\n'
-            '    android:viewportWidth="108" android:viewportHeight="108">\n'
-            f'    <group android:translateX="{off:g}" android:translateY="{off:g}"\n'
-            f'        android:scaleX="{k}" android:scaleY="{k}">{group}\n    </group>\n</vector>\n'
-        )
-
-    (res / 'drawable/ic_launcher_foreground.xml').write_text(vector(LIGHT[1]))
-    # themed icons (Android 13+): the system tints this from the wallpaper
-    (res / 'drawable/ic_launcher_monochrome.xml').write_text(vector('#FFFFFFFF'))
-    (res / 'values/ic_launcher_background.xml').write_text(
-        '<?xml version="1.0" encoding="utf-8"?>\n<!-- generated by tool/brand.py -->\n'
-        f'<resources>\n    <color name="ic_launcher_background">{LIGHT[0]}</color>\n</resources>\n'
+    # themed icons (Android 13+): one color, which the system tints from
+    # the wallpaper; the icon cut, placed like the full-color mark
+    k = 72 / 256
+    s = k * MARK_ON_TILE
+    off = 54 - 128 * s
+    group = ''.join(
+        f'\n        <path android:fillColor="#FFFFFFFF"{" android:fillType=\"evenOdd\"" if eo else ""}\n'
+        f'            android:pathData="{d}"/>'
+        for d, eo in paths('icon')
     )
-    adaptive = (
+    (res / 'drawable/ic_launcher_monochrome.xml').write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<!-- generated by tool/brand.py -->\n'
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="108dp" android:height="108dp"\n'
+        '    android:viewportWidth="108" android:viewportHeight="108">\n'
+        f'    <group android:translateX="{off:g}" android:translateY="{off + LIFT * k:g}"\n'
+        f'        android:scaleX="{s:g}" android:scaleY="{s:g}">{group}\n    </group>\n</vector>\n'
+    )
+    (res / 'mipmap-anydpi-v26/ic_launcher.xml').write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n<!-- generated by tool/brand.py -->\n'
         '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
-        '    <background android:drawable="@color/ic_launcher_background"/>\n'
-        '    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n'
+        '    <background android:drawable="@mipmap/ic_launcher_background"/>\n'
+        '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
         '    <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>\n'
         '</adaptive-icon>\n'
     )
-    (res / 'mipmap-anydpi-v26').mkdir(exist_ok=True)
-    (res / 'mipmap-anydpi-v26/ic_launcher.xml').write_text(adaptive)
-    # before Android 8: the rounded-square tile as a bitmap
-    for dpi, px in {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}.items():
-        png(tile_svg('icon', *LIGHT), res / f'mipmap-{dpi}/ic_launcher.png', px)
+    # the one-color layers these replace
+    for old in ('drawable/ic_launcher_foreground.xml', 'values/ic_launcher_background.xml'):
+        (res / old).unlink(missing_ok=True)
 
 
 def web():
     web = APP / 'web'
-    light = tile_svg('tiny', *LIGHT)
-    # one favicon for both modes: the tile swaps its pair with the browser's
-    fav = light.replace(
-        '<title>chit</title>',
-        '<title>chit</title><style>@media (prefers-color-scheme: dark){'
-        f'rect{{fill:{DARK[0]}}}path{{fill:{DARK[1]}}}}}</style>',
-    )
-    (web / 'favicon.svg').write_text(fav + '\n')
-    png(light, web / 'favicon.png', 32)
+    (web / 'favicon.svg').write_text(tile_svg(size=32).replace(' width="32" height="32"', '') + '\n')
+    png(tile_svg(), web / 'favicon.png', 32)
     for size in (192, 512):
-        png(tile_svg('icon', *LIGHT), web / f'icons/Icon-{size}.png', size)
+        png(tile_svg(), web / f'icons/Icon-{size}.png', size)
         # maskable: full bleed, the mark inside the 80% safe circle
-        png(tile_svg('icon', *LIGHT, bleed=True, mark=0.58), web / f'icons/Icon-maskable-{size}.png', size)
+        png(tile_svg(shape='bleed', mark=0.62), web / f'icons/Icon-maskable-{size}.png', size)
 
 
 def linux():
     out = APP / 'linux/packaging'
     out.mkdir(parents=True, exist_ok=True)
-    # the fallback icon, until a theme (tint, on the desk) supplies its own
-    (out / 'us.lastra.chit.svg').write_text(tile_svg('icon', *LIGHT) + '\n')
-    # tint's template: the tonal pair from the desktop palette, the accent
-    # laid over the background as the container (tint has no tone math)
-    off = 256 * (1 - MARK_ON_TILE) / 2
-    (out / 'tint-chit-icon.svg').write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><title>chit</title>'
-        f'<rect width="256" height="256" rx="{256 * TILE_RADIUS:g}" fill="{{{{background}}}}"/>'
-        f'<rect width="256" height="256" rx="{256 * TILE_RADIUS:g}" fill="{{{{accent}}}}" fill-opacity="0.28"/>'
-        f'{mark_group("icon", "{{accent}}", MARK_ON_TILE, off, off)}</svg>\n'
-    )
+    (out / 'us.lastra.chit.svg').write_text(tile_svg().replace(' width="256" height="256"', '') + '\n')
+    (out / 'tint-chit-icon.svg').unlink(missing_ok=True)  # the icon no longer follows a desktop theme
+
+
+def play():
+    # Play draws its own rounded corners and shadow on a full square
+    png(tile_svg(shape='bleed'), APP.parent / 'docs/store/play-icon-512.png', 512)
 
 
 if __name__ == '__main__':
+    face_cuts()
     android()
     web()
     linux()
+    play()
     print('icons written')

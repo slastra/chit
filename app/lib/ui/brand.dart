@@ -1,24 +1,26 @@
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// chit's mark, drawn in one color from the scheme. Its face is cut out of
-/// the body, so whatever is behind it shows through the eyes and mouth.
-/// Three cuts of the same drawing, each for the sizes it survives at: the
-/// full face from 64dp, the icon cut (no cheeks, sparkles or tongue) from
-/// 32dp, and the tiny cut (eye dots and smile) below that.
+/// chit's mark, two-tone: the body in a color from the scheme, the face
+/// fixed (dark eyes with white catchlights, a dark mouth), so it reads the
+/// same on any background. Three cuts of the same drawing, each for the
+/// sizes it survives at: the full face from 64dp, the icon cut (no cheeks,
+/// second catchlight or tongue) from 32dp, and the tiny cut (eye dots and
+/// smile) below that. tool/brand.py writes them from the masters.
 class ChitMark extends StatelessWidget {
   const ChitMark({super.key, required this.size, this.color, this.semanticLabel = 'chit'});
 
   final double size;
 
-  /// Defaults to the scheme's primary, the bare mark on a page.
+  /// The body's color. Defaults to the scheme's primary, the bare mark on
+  /// a page.
   final Color? color;
   final String? semanticLabel;
 
   static String _asset(double size) => switch (size) {
-    >= 64 => 'assets/brand/chit-full.svg',
-    >= 32 => 'assets/brand/chit-icon.svg',
-    _ => 'assets/brand/chit-tiny.svg',
+    >= 64 => 'assets/brand/chit-full-face.svg',
+    >= 32 => 'assets/brand/chit-icon-face.svg',
+    _ => 'assets/brand/chit-tiny-face.svg',
   };
 
   @override
@@ -28,33 +30,6 @@ class ChitMark extends StatelessWidget {
     height: size,
     semanticsLabel: semanticLabel,
     excludeFromSemantics: semanticLabel == null,
-    colorFilter: ColorFilter.mode(color ?? Theme.of(context).colorScheme.primary, BlendMode.srcIn),
+    theme: SvgTheme(currentColor: color ?? Theme.of(context).colorScheme.primary),
   );
-}
-
-/// The mark on its tonal tile, the app icon's treatment: on-primary-container
-/// on primary container, in [shape] (the app icon's rounded square unless
-/// given, e.g. an Expressive shape on the sign-in page).
-class ChitTile extends StatelessWidget {
-  const ChitTile({super.key, required this.size, this.shape});
-
-  final double size;
-  final ShapeBorder? shape;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: scheme.primaryContainer,
-        shape: shape ?? RoundedRectangleBorder(borderRadius: BorderRadius.circular(size * 0.22)),
-      ),
-      child: SizedBox.square(
-        dimension: size,
-        child: Center(
-          child: ChitMark(size: size * 0.6875, color: scheme.onPrimaryContainer),
-        ),
-      ),
-    );
-  }
 }

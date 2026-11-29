@@ -32,14 +32,10 @@ def font(size, style='Std Md'):
     return f
 
 
-def mark(size, color):
-    """The chit mark alone, at size px, in color."""
-    png = subprocess.run(['rsvg-convert', '-w', str(size), '-h', str(size), str(APP / 'assets/brand/chit-full.svg')],
-                         capture_output=True, check=True).stdout
-    alpha = Image.open(io.BytesIO(png)).convert('RGBA').getchannel('A')
-    out = Image.new('RGBA', alpha.size, color)
-    out.putalpha(alpha)
-    return out
+def icon(size):
+    """The app icon, as the Play listing shows it: rounded corners."""
+    tile = Image.open(Path(__file__).resolve().parents[2] / 'docs/store/play-icon-512.png').resize((size, size), Image.LANCZOS)
+    return rounded(tile, size * 0.22)
 
 
 def rounded(img, r):
@@ -123,7 +119,7 @@ def feature():
     W, H = 1024, 500
     g = Image.new('RGBA', (W, H), GREEN)
     d = ImageDraw.Draw(g)
-    m = mark(132, INK)
+    m = icon(132)
     g.alpha_composite(m, (64, 120))
     d.text((64, 276), 'chit', font=font(96, 'Std Bd'), fill=INK)
     d.text((66, 396), 'Notes and lists for the', font=font(28, 'Std Rg'), fill='#41542c')
