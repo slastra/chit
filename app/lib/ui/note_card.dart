@@ -243,51 +243,61 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                     children: [
                       Divider(height: 1, thickness: 1, color: rule),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 16, 8),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        // what the note holds to the start, who shares it to the end
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            if (link != null)
-                              _Mark(
-                                icon: Icons.link,
-                                label: link.host.replaceFirst(RegExp(r'^www\.'), ''),
-                                ink: faint,
-                                tooltip: 'Open ${linkLabel(link)}',
-                                onTap: () => unawaited(openLink(link)),
+                            Expanded(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (link != null)
+                                    _Mark(
+                                      icon: Icons.link,
+                                      label: link.host.replaceFirst(RegExp(r'^www\.'), ''),
+                                      ink: faint,
+                                      tooltip: 'Open ${linkLabel(link)}',
+                                      onTap: () => unawaited(openLink(link)),
+                                    ),
+                                  if (reminder.isNotEmpty)
+                                    _Mark(
+                                      icon: Icons.alarm,
+                                      label: reminderLabel(reminderTime(reminder)!),
+                                      ink: faint,
+                                      tooltip: 'Reminder',
+                                    ),
+                                  // two labels at most; the rest as a count
+                                  for (final l in labels.take(2))
+                                    _Mark(icon: Icons.label_outline, label: l.name, ink: faint),
+                                  if (labels.length > 2)
+                                    _Mark(
+                                      label: '+${labels.length - 2}',
+                                      ink: faint,
+                                      tooltip: labels.skip(2).map((l) => l.name).join(', '),
+                                    ),
+                                  if (note.isList && more > 0) _Mark(label: '$more more', ink: faint),
+                                  if (showDone) _Mark(icon: Icons.check, label: '$done checked', ink: faint),
+                                  for (final MapEntry(key: kind, value: list) in kinds.entries)
+                                    _Mark(
+                                      icon: kindIcon(list.first),
+                                      label: list.length > 1 ? '${list.length}' : '',
+                                      ink: faint,
+                                      tooltip: switch (kind) {
+                                        MediaKind.pdf => list.length > 1 ? '${list.length} PDFs' : 'PDF',
+                                        MediaKind.video => list.length > 1 ? '${list.length} videos' : 'Video',
+                                        MediaKind.audio => list.length > 1 ? '${list.length} recordings' : 'Recording',
+                                        _ => list.length > 1 ? '${list.length} files' : 'File',
+                                      },
+                                    ),
+                                  if (uploading != null) UploadMark(uploading, size: 14),
+                                ],
                               ),
-                            if (reminder.isNotEmpty)
-                              _Mark(
-                                icon: Icons.alarm,
-                                label: reminderLabel(reminderTime(reminder)!),
-                                ink: faint,
-                                tooltip: 'Reminder',
-                              ),
-                            // two labels at most; the rest as a count
-                            for (final l in labels.take(2)) _Mark(icon: Icons.label_outline, label: l.name, ink: faint),
-                            if (labels.length > 2)
-                              _Mark(
-                                label: '+${labels.length - 2}',
-                                ink: faint,
-                                tooltip: labels.skip(2).map((l) => l.name).join(', '),
-                              ),
-                            if (note.isList && more > 0) _Mark(label: '$more more', ink: faint),
-                            if (showDone) _Mark(icon: Icons.check, label: '$done checked', ink: faint),
-                            for (final MapEntry(key: kind, value: list) in kinds.entries)
-                              _Mark(
-                                icon: kindIcon(list.first),
-                                label: list.length > 1 ? '${list.length}' : '',
-                                ink: faint,
-                                tooltip: switch (kind) {
-                                  MediaKind.pdf => list.length > 1 ? '${list.length} PDFs' : 'PDF',
-                                  MediaKind.video => list.length > 1 ? '${list.length} videos' : 'Video',
-                                  MediaKind.audio => list.length > 1 ? '${list.length} recordings' : 'Recording',
-                                  _ => list.length > 1 ? '${list.length} files' : 'File',
-                                },
-                              ),
-                            if (uploading != null) UploadMark(uploading, size: 14),
-                            if (shared)
+                            ),
+                            if (shared) ...[
+                              const SizedBox(width: 8),
                               _Sharers(
                                 ids: [
                                   if (note.owner != me) note.owner,
@@ -297,6 +307,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                                 ring: scheme?.primaryContainer ?? theme.colorScheme.surface,
                                 present: widget.present,
                               ),
+                            ],
                           ],
                         ),
                       ),
