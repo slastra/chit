@@ -32,6 +32,7 @@ import 'masonry.dart';
 import 'nav_rail.dart';
 import 'note_routes.dart';
 import 'note_card.dart';
+import 'people.dart';
 import 'shelf.dart';
 import 'theme.dart';
 

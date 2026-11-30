@@ -11,6 +11,7 @@ import 'haptics.dart';
 import 'layout.dart';
 import 'labels_ui.dart';
 import 'password_ui.dart';
+import 'people.dart';
 
 /// Whether this phone tells of other people's edits to shared notes.
 final _notifyActivityProvider = FutureProvider<bool>((ref) => activityEnabled(ref.watch(replicaProvider)));
@@ -66,11 +67,7 @@ class _Settings extends ConsumerWidget {
         SegmentedList(
           children: [
             ListTile(
-              leading: CircleAvatar(
-                backgroundColor: scheme.primaryContainer,
-                foregroundColor: scheme.onPrimaryContainer,
-                child: Text(name.isEmpty ? '?' : name.characters.first.toUpperCase()),
-              ),
+              leading: session == null ? null : PersonAvatar(id: session.user.id, radius: 20, name: name),
               title: Text(name),
               // the account, and the server it is on
               subtitle: session == null ? null : Text('${session.user.email}\n${Uri.parse(session.server).host}'),

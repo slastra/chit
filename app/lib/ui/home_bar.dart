@@ -95,7 +95,6 @@ class _Account extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final name = session.user.display;
-    final initial = name.isEmpty ? '?' : name.characters.first.toUpperCase();
     final (icon, state) = _syncState(ref);
     return MenuAnchor(
       style: segmentedMenuStyle,
@@ -107,12 +106,7 @@ class _Account extends ConsumerWidget {
           tooltip: 'Account: $name',
           padding: EdgeInsets.zero,
           onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
-          icon: CircleAvatar(
-            radius: 15,
-            backgroundColor: scheme.primaryContainer,
-            foregroundColor: scheme.onPrimaryContainer,
-            child: Text(initial),
-          ),
+          icon: PersonAvatar(id: session.user.id, radius: 15, name: name),
         ),
       ),
       menuChildren: [
@@ -126,12 +120,7 @@ class _Account extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                   child: Row(
                     children: [
-                      CircleAvatar(
-                        radius: 20,
-                        backgroundColor: scheme.primaryContainer,
-                        foregroundColor: scheme.onPrimaryContainer,
-                        child: Text(initial, style: theme.textTheme.titleMedium),
-                      ),
+                      PersonAvatar(id: session.user.id, radius: 20, name: name),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
