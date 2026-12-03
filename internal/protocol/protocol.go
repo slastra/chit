@@ -235,6 +235,30 @@ type ShareRequest struct {
 	Role string `json:"role"`
 }
 
+// MaxUploadChunk is the most one piece of a chunked upload may carry.
+// Clients send UploadChunk: small enough that a slow uplink finishes a
+// piece well inside a proxy's one-minute limit.
+const (
+	MaxUploadChunk int64 = 16 << 20
+	UploadChunk    int64 = 4 << 20
+)
+
+// UploadStart opens a chunked upload of a file on a note, or resumes one.
+type UploadStart struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// UploadState is where a chunked upload stands: Offset bytes are on the
+// server. Once the last piece lands, Attachment is the file and Seq the
+// feed position of its record change.
+type UploadState struct {
+	Offset     int64       `json:"offset"`
+	Seq        int64       `json:"seq,omitempty"`
+	Attachment *Attachment `json:"attachment,omitempty"`
+}
+
 type AttachResponse struct {
 	Seq        int64      `json:"seq"`
 	Attachment Attachment `json:"attachment"`

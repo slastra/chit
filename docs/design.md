@@ -201,11 +201,28 @@ deleted), stored by PocketBase on disk under `/pb_data/storage` (or S3/R2 if con
 the admin UI). The limit is 250 MB per file (`protocol.MaxAttachmentSize`); the upload route
 carries its own body limit to match, past PocketBase's default 32 MB.
 
-- **Upload:** `POST /api/chit/notes/{id}/attachments`, multipart with `file` and `id` (a
-  client-generated record id). Owner and editors only. Retrying with the same `id` returns
-  the attachment that already landed instead of storing a second copy. The server records
-  the original filename, the size, and a content type sniffed from the bytes (falling back
-  to the extension). Feed: a `record` change on the note.
+- **Upload:** in pieces, so no request runs long. A proxy in front may cut a request off
+  after a minute (Traefik's default), and a phone's connection drops; a piece that fails
+  costs only itself.
+  1. `POST /api/chit/notes/{id}/uploads` with `{"id", "name", "size"}`: `id` is a
+     client-generated record id, `size` 1 byte to 250 MB. Owner and editors only. The
+     answer is `{"offset": N}`, how much of the file the server already holds: 0 for a new
+     upload, more when resuming one.
+  2. `PATCH /api/chit/uploads/{id}` with header `Upload-Offset: N` and the next bytes as the
+     body, at most 16 MB (`protocol.MaxUploadChunk`; clients send 4 MB). The answer is the
+     new offset. A wrong offset gets 409 with the right one. A piece cut off midway keeps
+     what arrived, so a client always carries on from the offset it is told.
+  3. The piece that completes the file answers `{"offset", "seq", "attachment"}`: the
+     server stores it as the attachment, and the feed gets a `record` change on the note.
+
+  Starting again with the same `id` after the attachment landed answers with the
+  attachment, so a lost answer is harmless. A `PATCH` for an upload the server no longer
+  holds gets 404: start it again. Pieces of an upload untouched for a day are dropped.
+  The server records the original filename, the size, and a content type sniffed from the
+  bytes (falling back to the extension).
+
+  The single-request form, `POST /api/chit/notes/{id}/attachments` (multipart with `file`
+  and `id`), still works for older clients.
 - **Download:** the file is protected. Get a short-lived token with `POST /api/files/token`,
   then `GET /api/files/attachments/{id}/{file}?token=…`. Anyone who can see the note can
   download; everyone else gets 404. Add `&thumb=320x320` or `&thumb=1080x0` for an image

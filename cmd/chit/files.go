@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/slastra/chit/internal/config"
 	"github.com/slastra/chit/internal/notes"
@@ -60,7 +61,9 @@ func attachCmd() *cobra.Command {
 			}
 			var done []protocol.Attachment
 			for _, p := range args[1:] {
-				resp, err := s.c.Upload(ctx, n.ID, config.NewID(), p)
+				report, wipe := uploadProgress(p)
+				resp, err := s.c.Upload(ctx, n.ID, config.NewID(), p, report)
+				wipe()
 				if err != nil {
 					return fmt.Errorf("%s: %w", p, err)
 				}
@@ -75,6 +78,35 @@ func attachCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// uploadProgress shows how far an upload has got on one line of stderr,
+// when stderr is a terminal. wipe clears the line.
+func uploadProgress(path string) (report func(sent int64), wipe func()) {
+	if !term.IsTerminal(int(os.Stderr.Fd())) {
+		return nil, func() {}
+	}
+	name := filepath.Base(path)
+	shown := -1
+	var size int64
+	if st, err := os.Stat(path); err == nil {
+		size = st.Size()
+	}
+	report = func(sent int64) {
+		if size <= 0 {
+			return
+		}
+		if pct := int(sent * 100 / size); pct != shown {
+			shown = pct
+			fmt.Fprintf(os.Stderr, "\r\033[KUploading %s: %d%%", name, pct)
+		}
+	}
+	wipe = func() {
+		if shown >= 0 {
+			fmt.Fprint(os.Stderr, "\r\033[K")
+		}
+	}
+	return report, wipe
 }
 
 func getCmd() *cobra.Command {

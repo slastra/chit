@@ -48,12 +48,19 @@ func Register(app core.App) *Broker {
 		g.POST("/notes/{id}/attachments", func(e *core.RequestEvent) error { return handleAttach(e, b) }).
 			Unbind(apis.DefaultBodyLimitMiddlewareId).
 			Bind(apis.BodyLimit(protocol.MaxAttachmentSize + 1<<20))
+		// the same in pieces, which is what clients use
+		g.POST("/notes/{id}/uploads", handleStartUpload)
+		g.PATCH("/uploads/{id}", func(e *core.RequestEvent) error { return handleUploadPiece(e, b) }).
+			Unbind(apis.DefaultBodyLimitMiddlewareId).
+			Bind(apis.BodyLimit(protocol.MaxUploadChunk))
 		g.DELETE("/notes/{id}/members/{user}", func(e *core.RequestEvent) error { return handleUnshare(e, b) })
 		g.POST("/presence", func(e *core.RequestEvent) error { return handlePresence(e, b) })
 		g.POST("/invites", func(e *core.RequestEvent) error { return handleInvite(e, b) })
 		g.GET("/invites", handleInvites)
 		g.DELETE("/invites/{id}", handleCancelInvite)
 		go backfillVideos(se.App, b)
+		go sweepUploads(se.App)
+		se.App.Cron().MustAdd("chitSweepUploads", "17 * * * *", func() { sweepUploads(se.App) })
 		return se.Next()
 	})
 	return b

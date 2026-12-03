@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -202,49 +201,115 @@ func (c *Client) Unshare(ctx context.Context, note, user string) (int64, error) 
 	return resp.Seq, err
 }
 
-// Upload sends the file at path to noteID as attachment id. The body streams
-// from disk, so large files are never held in memory.
-func (c *Client) Upload(ctx context.Context, noteID, id, path string) (*protocol.AttachResponse, error) {
+// pieceTries is how many times in a row a piece may fail before Upload
+// gives up (and the caller tries again later, from where it got to).
+const pieceTries = 4
+
+// Upload sends the file at path to noteID as attachment id, in pieces of
+// protocol.UploadChunk read straight from disk. An upload the server
+// already holds part of carries on from there, and a piece that fails is
+// tried again from wherever the server says it got to. progress, if not
+// nil, hears how many bytes have gone.
+func (c *Client) Upload(ctx context.Context, noteID, id, path string, progress func(sent int64)) (*protocol.AttachResponse, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-
-	pr, pw := io.Pipe()
-	mw := multipart.NewWriter(pw)
-	go func() {
-		err := mw.WriteField("id", id)
-		if err == nil {
-			var part io.Writer
-			if part, err = mw.CreateFormFile("file", filepath.Base(path)); err == nil {
-				if _, err = io.Copy(part, f); err == nil {
-					err = mw.Close()
-				}
-			}
-		}
-		pw.CloseWithError(err)
-	}()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Server+"/api/chit/notes/"+url.PathEscape(noteID)+"/attachments", pr)
+	st, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
+	size := st.Size()
+	start := protocol.UploadStart{ID: id, Name: filepath.Base(path), Size: size}
+	var state protocol.UploadState
+	if err := c.do(ctx, http.MethodPost, "/api/chit/notes/"+url.PathEscape(noteID)+"/uploads", start, &state); err != nil {
+		return nil, err
+	}
+	for failed := 0; state.Attachment == nil; {
+		n := min(protocol.UploadChunk, size-state.Offset)
+		next, err := c.sendPiece(ctx, id, state.Offset, io.NewSectionReader(f, state.Offset, n), n, progress)
+		if err == nil {
+			state, failed = *next, 0
+			continue
+		}
+		var ae *APIError
+		lost := errors.As(err, &ae) && ae.Status == http.StatusNotFound // dropped by the server: start over
+		if ctx.Err() != nil || errors.Is(err, ErrUnauthorized) || (ae != nil && !lost && !transient(ae.Status)) {
+			return nil, err
+		}
+		if failed++; failed >= pieceTries {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Duration(failed) * 2 * time.Second):
+		}
+		// ask where it got to
+		if err := c.do(ctx, http.MethodPost, "/api/chit/notes/"+url.PathEscape(noteID)+"/uploads", start, &state); err != nil {
+			return nil, err
+		}
+	}
+	if progress != nil {
+		progress(size)
+	}
+	return &protocol.AttachResponse{Seq: state.Seq, Attachment: *state.Attachment}, nil
+}
+
+// transient is an error status worth another try.
+func transient(status int) bool {
+	return status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests
+}
+
+// sendPiece sends n bytes of the file at offset. A 409 (the server holds a
+// different amount) is not an error: the state it carries says where to go
+// on from.
+func (c *Client) sendPiece(ctx context.Context, id string, offset int64, body io.Reader, n int64, progress func(int64)) (*protocol.UploadState, error) {
+	if progress != nil {
+		body = &counting{r: body, at: offset, report: progress}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, c.Server+"/api/chit/uploads/"+url.PathEscape(id), body)
+	if err != nil {
+		return nil, err
+	}
+	req.ContentLength = n
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Upload-Offset", strconv.FormatInt(offset, 10))
 	req.Header.Set("Authorization", c.Token)
 	req.Header.Set("X-Chit-Device", c.Device)
-	// a 250 MB file on a slow uplink takes a while (the app allows the same)
-	up := &http.Client{Timeout: 30 * time.Minute}
-	resp, err := up.Do(req)
+	// 4 MB at 1 Mbps is half a minute; the last piece also waits for the
+	// server to store the file (and read a video)
+	resp, err := (&http.Client{Timeout: 3 * time.Minute}).Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	var out protocol.AttachResponse
-	if err := decodeResponse(resp, &out); err != nil {
+	var state protocol.UploadState
+	if resp.StatusCode == http.StatusConflict {
+		if err := json.NewDecoder(resp.Body).Decode(&state); err != nil {
+			return nil, err
+		}
+		return &state, nil
+	}
+	if err := decodeResponse(resp, &state); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	return &state, nil
+}
+
+// counting reports the running total of bytes read through it.
+type counting struct {
+	r      io.Reader
+	at     int64
+	report func(int64)
+}
+
+func (c *counting) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.at += int64(n)
+	c.report(c.at)
+	return n, err
 }
 
 // Download writes an attachment to w, fetching a short-lived file token first.

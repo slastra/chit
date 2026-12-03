@@ -90,13 +90,13 @@ func (d *Daemon) flushUploads(ctx context.Context, c *client.Client) (int, error
 	if err != nil || len(ups) == 0 {
 		return 0, err
 	}
-	// a file that keeps failing waits longer each time: every try sends
-	// the whole of it
+	// a file that keeps failing waits longer each time (the server keeps
+	// what it got, so the next try carries on from there)
 	if time.Now().Before(d.uploadRetryAt) {
 		return 0, nil
 	}
 	u := ups[0]
-	resp, err := c.Upload(ctx, u.Note, u.ID, u.Path)
+	resp, err := c.Upload(ctx, u.Note, u.ID, u.Path, nil)
 	if err != nil {
 		var ae *client.APIError
 		if errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500 && ae.Status != 408 && ae.Status != 429 {
