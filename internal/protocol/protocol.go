@@ -274,3 +274,18 @@ type Person struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
 }
+
+// LinkPreview is what the server read from a linked page, from
+// GET /api/chit/preview?url=. Image, when set, is a public path to the
+// page's picture (add ?thumb=160x160 or ?thumb=640x0); Kind is "video" for
+// a video page such as YouTube's, else "page".
+type LinkPreview struct {
+	URL         string `json:"url"`
+	Kind        string `json:"kind"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	Site        string `json:"site,omitempty"`
+	Image       string `json:"image,omitempty"`
+	ImageWidth  int    `json:"imageWidth,omitempty"`
+	ImageHeight int    `json:"imageHeight,omitempty"`
+}

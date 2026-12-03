@@ -20,6 +20,7 @@ import 'people.dart';
 import 'haptics.dart';
 import 'theme.dart';
 import 'links_ui.dart';
+import 'link_preview.dart';
 
 /// A note on the grid: title, the start of the body or the open items, and
 /// small marks for pinned, reminder, shared and files. A plain note is an
@@ -128,10 +129,20 @@ class _NoteCardState extends ConsumerState<NoteCard> {
     final shared = view.members.isNotEmpty || note.owner != me;
     final reminder = state.reminderDone ? '' : state.reminder;
 
+    // a link the note holds, to open from the card itself
+    final link = linksIn(note.isList ? items.map((i) => i.text).join('\n') : note.body).firstOrNull;
+    // its page's preview stands in for the plain link once it's known
+    final preview = watchPreview(ref, link);
+    // a body that is only the link (as the new-link menu makes it): the
+    // preview says it better
+    final trimmed = note.body.trim();
+    final bodyIsLink =
+        preview != null && !note.isList && !trimmed.contains(RegExp(r'\s')) && linksIn(trimmed).length == 1;
     // the "Empty note" placeholder is for notes with nothing at all: a
     // note of only images or files shows just those
     final showTitle = note.title.isNotEmpty || (note.body.isEmpty && items.isEmpty && files.isEmpty);
-    final hasText = showTitle || (!note.isList && note.body.isNotEmpty) || (note.isList && items.isNotEmpty);
+    final showBody = !note.isList && note.body.isNotEmpty && !bodyIsLink;
+    final hasText = showTitle || showBody || (note.isList && items.isNotEmpty);
     // every item checked: the card shows the whole list, checked off
     final allDone = note.isList && items.isNotEmpty && open.isEmpty;
     final revealing = _wasAllDone == false && allDone;
@@ -140,10 +151,8 @@ class _NoteCardState extends ConsumerState<NoteCard> {
     final more = (allDone ? items.length : open.length) - _itemsShown;
     final showDone = note.isList && done > 0 && !allDone; // the list says it when all are done
     final labels = view.labels;
-    // a link the note holds, to open from the card itself
-    final link = linksIn(note.isList ? items.map((i) => i.text).join('\n') : note.body).firstOrNull;
     final hasFooter =
-        link != null ||
+        (link != null && preview == null) ||
         reminder.isNotEmpty ||
         labels.isNotEmpty ||
         shared ||
@@ -176,7 +185,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
           // content: title, then the text or the open items
           if (hasText)
             Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, hasFooter ? 12 : 16),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, hasFooter || preview != null ? 12 : 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -195,7 +204,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                         if (state.pinned) Icon(Icons.push_pin, size: 16, color: faint),
                       ],
                     ),
-                  if (!note.isList && note.body.isNotEmpty)
+                  if (showBody)
                     Padding(
                       padding: EdgeInsets.only(top: showTitle ? 6 : 0),
                       child: Text(
@@ -224,10 +233,23 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                 ],
               ),
             ),
+          // the link's page, as Material's media card set into the note
+          if (link != null && preview != null)
+            Padding(
+              padding: EdgeInsets.fromLTRB(12, hasText ? 0 : 12, 12, 12),
+              child: LinkPreviewCard(
+                link: link,
+                preview: preview,
+                ink: ink,
+                compact: images.isNotEmpty || videos.isNotEmpty,
+                // concentric with the card's corners, 12dp in
+                radius: (cardRadius(context).topLeft.x - 12).clamp(8.0, 16.0),
+              ),
+            ),
           // audio plays from the card: a button, its name, its progress
           if (audios.isNotEmpty)
             Padding(
-              padding: EdgeInsets.fromLTRB(12, hasText ? 0 : 12, 16, 12),
+              padding: EdgeInsets.fromLTRB(12, hasText || preview != null ? 0 : 12, 16, 12),
               child: Column(spacing: 4, children: [for (final a in audios.take(2)) CardAudio(a, ink: ink)]),
             ),
           // footer: the note's specifics, below a hairline (Material's card
@@ -254,7 +276,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                                 runSpacing: 8,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  if (link != null)
+                                  if (link != null && preview == null)
                                     _Mark(
                                       icon: Icons.link,
                                       label: link.host.replaceFirst(RegExp(r'^www\.'), ''),

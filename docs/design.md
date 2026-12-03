@@ -238,6 +238,26 @@ carries its own body limit to match, past PocketBase's default 32 MB.
   on an attachment is writable through ops, and ops cannot create one.
 - A new member's share snapshot includes the note's attachments.
 
+## Link previews
+
+A browser can't read another site's meta tags, so the server reads them.
+`GET /api/chit/preview?url=…` (signed in) answers a `LinkPreview`: `title`, `description`,
+`site`, `kind` (`video` or `page`) and `image`, a public path to the page's picture
+(`?thumb=160x160` or `640x0`; public web content, so no file token).
+
+- Taken from Open Graph, then `twitter:` tags, then `<title>` and the meta description,
+  in the first 1 MB of the page, up to `<body>`. A link straight to a picture is its own
+  preview. YouTube links (watch, youtu.be, shorts) are read from YouTube's oEmbed instead,
+  with the widest 16:9 thumbnail; their kind is `video`.
+- Kept in `link_previews`, keyed by the link without its fragment: a week, then read again.
+  A page that says nothing about itself is a 404, kept a day; one that didn't answer, an
+  hour. A link's previews are shared by everyone who asks.
+- The server only dials public addresses (the check is on the address it connects to,
+  redirects included), so a link can't reach the server itself, the LAN or a metadata
+  service. 10 seconds, five redirects and four reads at once at most.
+- Previews are never part of a note or the feed. Clients ask when they show a link and keep
+  the answer themselves; without one they show the plain link.
+
 ## Notifications
 
 There is no push service: no FCM, no ntfy.

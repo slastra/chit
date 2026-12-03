@@ -82,7 +82,13 @@ final class Invite {
 /// What inviting someone did: a link to pass on (and whether the server
 /// emailed it), or, when the email already had an account, that account.
 final class InviteResult {
-  const InviteResult({required this.link, required this.emailed, required this.existing, required this.user, this.invite});
+  const InviteResult({
+    required this.link,
+    required this.emailed,
+    required this.existing,
+    required this.user,
+    this.invite,
+  });
   final String link;
   final bool emailed;
   final bool existing;
@@ -230,8 +236,7 @@ final class ChitApi {
     Duration retryDelay = const Duration(seconds: 2),
   }) async {
     Future<_UploadState> start() async => _UploadState(
-      await _send('POST', '/api/chit/notes/$note/uploads', body: {'id': id, 'name': name, 'size': body.length})
-          as Json,
+      await _send('POST', '/api/chit/notes/$note/uploads', body: {'id': id, 'name': name, 'size': body.length}) as Json,
     );
     var state = await start();
     var failed = 0;
@@ -264,7 +269,13 @@ final class ChitApi {
   /// sync engine tries again later, from where it got to).
   static const _pieceTries = 4;
 
-  Future<_UploadState> _sendPiece(String id, UploadBody body, int from, int to, void Function(int sent) onProgress) async {
+  Future<_UploadState> _sendPiece(
+    String id,
+    UploadBody body,
+    int from,
+    int to,
+    void Function(int sent) onProgress,
+  ) async {
     final url = Uri.parse('$server/api/chit/uploads/$id');
     final headers = {..._headers, 'Upload-Offset': '$from', 'Content-Type': 'application/octet-stream'};
     // 4 MB at 1 Mbps is half a minute; the last piece also waits for the
@@ -273,16 +284,17 @@ final class ChitApi {
     final ({int status, String body}) r;
     if (body.read case final read?) {
       var sent = 0;
-      final req = _PieceRequest(
-        url,
-        read(from, to).map((chunk) {
-          sent += chunk.length;
-          onProgress(sent);
-          return chunk;
-        }),
-      )
-        ..headers.addAll(headers)
-        ..contentLength = to - from;
+      final req =
+          _PieceRequest(
+              url,
+              read(from, to).map((chunk) {
+                sent += chunk.length;
+                onProgress(sent);
+                return chunk;
+              }),
+            )
+            ..headers.addAll(headers)
+            ..contentLength = to - from;
       final resp = await http.Response.fromStream(await _http.send(req).timeout(timeout));
       r = (status: resp.statusCode, body: resp.body);
     } else {
@@ -301,7 +313,6 @@ final class ChitApi {
     return _UploadState(_decode(r.status, r.body)! as Json);
   }
 
-
   /// Says this device has [note] open (and whether it is typing in it), or
   /// that it has left it. The server forgets it 40 seconds after the last
   /// word, so a device with a note open says so every 15.
@@ -316,7 +327,25 @@ final class ChitApi {
   /// "320x320" or "1080x0"), or a video's [poster], with a file token. The request needs no other
   /// credentials.
   Uri fileUrl(Attachment a, String fileToken, {String? thumb, bool poster = false}) =>
-      Uri.parse('$server${poster ? a.posterPath : a.path}').replace(queryParameters: {'token': fileToken, 'thumb': ?thumb});
+      Uri.parse('$server${poster ? a.posterPath : a.path}')
+          .replace(queryParameters: {'token': fileToken, 'thumb': ?thumb});
+
+  /// What the server read from [link]'s page, or null when the page has
+  /// nothing to show (the server answers 404).
+  Future<LinkPreview?> preview(Uri link) async {
+    try {
+      final j = await _send('GET', '/api/chit/preview?url=${Uri.encodeQueryComponent(link.toString())}');
+      return LinkPreview((j! as Map).cast());
+    } on ApiError catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Where a preview's picture is: public, no token. [thumb] is "160x160"
+  /// or "640x0".
+  Uri previewImageUrl(LinkPreview p, {String? thumb}) =>
+      Uri.parse('$server${p.image}').replace(queryParameters: {'thumb': ?thumb});
 
   /// The body of a GET as it arrives.
   Future<Stream<List<int>>> download(Uri url) async {
@@ -369,16 +398,14 @@ final class ChitApi {
   /// Invites [email] to the server, sharing [note] with them once they join
   /// (or at once, when the email already has an account: no device id, so
   /// that share comes back here too).
-  Future<InviteResult> invite(String email, {String note = '', String role = 'editor'}) async =>
-      InviteResult.fromJson(
-        await _send(
-              'POST',
-              '/api/chit/invites',
-              body: {'email': email, if (note.isNotEmpty) 'note': note, 'role': role},
-              asDevice: false,
-            )
-            as Json,
-      );
+  Future<InviteResult> invite(String email, {String note = '', String role = 'editor'}) async => InviteResult.fromJson(
+    await _send(
+      'POST',
+      '/api/chit/invites',
+      body: {'email': email, if (note.isNotEmpty) 'note': note, 'role': role},
+      asDevice: false,
+    ) as Json,
+  );
 
   /// The invites this account has out.
   Future<List<Invite>> invites() async => [
@@ -393,9 +420,11 @@ final class ChitApi {
 
   /// Makes the account an invite is for and signs it in.
   Future<({String token, Person user})> join(String token, String name, String password) async {
-    final j =
-        await _send('POST', '/api/chit/join/${Uri.encodeComponent(token)}', body: {'name': name, 'password': password})
-            as Json;
+    final j = await _send(
+      'POST',
+      '/api/chit/join/${Uri.encodeComponent(token)}',
+      body: {'name': name, 'password': password},
+    ) as Json;
     return (token: j['token']! as String, user: Person.fromJson((j['record']! as Map).cast()));
   }
 

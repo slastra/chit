@@ -3,10 +3,12 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/links.dart';
+import 'link_preview.dart';
 import 'expressive.dart';
 import 'feedback.dart';
 
@@ -21,13 +23,14 @@ Future<void> openLink(Uri uri) async {
 }
 
 /// The links in a note, under its text: a row each, opened with a tap, as
-/// a segmented list.
-class NoteLinks extends StatelessWidget {
+/// a segmented list. A link whose page has a preview shows its picture and
+/// title, with the link itself below.
+class NoteLinks extends ConsumerWidget {
   const NoteLinks({super.key, required this.links});
   final List<Uri> links;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
@@ -35,13 +38,38 @@ class NoteLinks extends StatelessWidget {
         padding: EdgeInsets.zero,
         children: [
           for (final uri in links)
-            ListTile(
-              leading: Icon(Icons.link, color: scheme.onSurfaceVariant),
-              title: Text(uri.host.replaceFirst(RegExp(r'^www\.'), ''), maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(linkLabel(uri), maxLines: 1, overflow: TextOverflow.ellipsis),
-              trailing: const Icon(Icons.open_in_new, size: 20),
-              onTap: () => unawaited(openLink(uri)),
-            ),
+            if (watchPreview(ref, uri) case final p?)
+              ListTile(
+                leading: p.hasImage
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: SizedBox.square(
+                          dimension: 56,
+                          child: PreviewPicture(p, thumb: '160x160', play: p.isVideo ? 24 : 0),
+                        ),
+                      )
+                    : Icon(p.isVideo ? Icons.play_circle_outline : Icons.link, color: scheme.onSurfaceVariant),
+                title: Text(
+                  p.title.isEmpty ? uri.host.replaceFirst(RegExp(r'^www\.'), '') : p.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  p.site.isEmpty ? linkLabel(uri) : '${p.site} · ${linkLabel(uri)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.open_in_new, size: 20),
+                onTap: () => unawaited(openLink(uri)),
+              )
+            else
+              ListTile(
+                leading: Icon(Icons.link, color: scheme.onSurfaceVariant),
+                title: Text(uri.host.replaceFirst(RegExp(r'^www\.'), ''), maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(linkLabel(uri), maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.open_in_new, size: 20),
+                onTap: () => unawaited(openLink(uri)),
+              ),
         ],
       ),
     );

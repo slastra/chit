@@ -39,18 +39,23 @@ type partial struct {
 
 func uploadsDir(app core.App) string { return filepath.Join(app.DataDir(), "chit_uploads") }
 
-// uploadLocks serialize the requests for one upload: two pieces at once
-// would both pass the offset check. Ids hash onto a fixed set, so the
-// locks need no cleanup.
-var uploadLocks [64]sync.Mutex
+// keyedLocks serialize the work on one key. Keys hash onto a fixed set, so
+// the locks need no cleanup; two keys may share one now and then.
+type keyedLocks [64]sync.Mutex
 
-func lockUpload(id string) func() {
+func (l *keyedLocks) lock(key string) func() {
 	h := fnv.New32a()
-	h.Write([]byte(id))
-	mu := &uploadLocks[h.Sum32()%uint32(len(uploadLocks))]
+	h.Write([]byte(key))
+	mu := &l[h.Sum32()%uint32(len(l))]
 	mu.Lock()
 	return mu.Unlock
 }
+
+// uploadLocks serialize the requests for one upload: two pieces at once
+// would both pass the offset check.
+var uploadLocks keyedLocks
+
+func lockUpload(id string) func() { return uploadLocks.lock(id) }
 
 // fileName is the name an upload is stored under: its last path element,
 // never empty or a dot.

@@ -13,6 +13,7 @@ import '../data/catch_up.dart';
 import '../data/database.dart';
 import '../data/local_files.dart' as files;
 import '../data/media.dart';
+import '../data/previews.dart';
 import '../data/replica.dart';
 import '../data/sync.dart';
 
@@ -152,6 +153,18 @@ final mediaProvider = Provider<Media?>((ref) {
   return engine == null ? null : Media(engine.api, ref.watch(replicaProvider));
 });
 
+/// Link previews, for the current session.
+final previewsProvider = Provider<Previews?>((ref) {
+  final engine = ref.watch(engineProvider);
+  return engine == null ? null : Previews(engine.api);
+});
+
+/// One link's preview: null while it loads, or when the page has none.
+final linkPreviewProvider = FutureProvider.autoDispose.family<LinkPreview?, String>((ref, link) async {
+  final previews = ref.watch(previewsProvider);
+  return previews?.get(Uri.parse(link));
+});
+
 /// How far each running upload has got, 0 to 1, by attachment id.
 final uploadProgressProvider = StreamProvider<Map<String, double>>((ref) async* {
   final engine = ref.watch(engineProvider);
@@ -174,14 +187,7 @@ Future<List<String>> attachFiles(Replica replica, SyncEngine? engine, String not
     // the app's own copy (a Blob in IndexedDB on the web), so the original
     // can move or vanish before the upload runs
     final path = await files.keepCopy(id, f.name, from: f.path, bytes: f.bytes);
-    await replica.queueUpload(
-      id: id,
-      note: note,
-      name: f.name,
-      type: guessType(f.name),
-      size: f.size,
-      path: path,
-    );
+    await replica.queueUpload(id: id, note: note, name: f.name, type: guessType(f.name), size: f.size, path: path);
   }
   unawaited(engine?.sendUploads());
   return tooBig;

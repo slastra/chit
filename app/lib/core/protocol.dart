@@ -244,6 +244,29 @@ final class Attachment {
   String get posterPath => '/api/files/${Collections.attachments}/$id/$poster';
 }
 
+/// What the server read from a linked page: its title, description, site
+/// and picture. [image] is a public path on the server (no file token);
+/// add ?thumb=160x160 or ?thumb=640x0.
+final class LinkPreview {
+  LinkPreview(this.json);
+  final Json json;
+
+  String get url => json['url'] as String? ?? '';
+  String get title => json['title'] as String? ?? '';
+  String get description => json['description'] as String? ?? '';
+  String get site => json['site'] as String? ?? '';
+  String get image => json['image'] as String? ?? '';
+  int get imageWidth => (json['imageWidth'] as num?)?.toInt() ?? 0;
+  int get imageHeight => (json['imageHeight'] as num?)?.toInt() ?? 0;
+
+  /// A video page (YouTube's, say): shown with a play mark.
+  bool get isVideo => json['kind'] == 'video';
+  bool get hasImage => image.isNotEmpty;
+
+  /// The picture's width over height, when known.
+  double? get aspect => imageWidth > 0 && imageHeight > 0 ? imageWidth / imageHeight : null;
+}
+
 /// What a recorded voice memo's name starts with; a file named so gets the
 /// microphone mark rather than a note's.
 const voiceMemoName = 'Voice memo';
