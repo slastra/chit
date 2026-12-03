@@ -4,13 +4,15 @@ import 'dart:typed_data';
 import '../core/protocol.dart';
 import 'api.dart';
 import 'local_files.dart';
+import 'local_files.dart' as files show localUrl;
 import 'replica.dart';
 
 /// The largest file an attachment may hold (the server's
 /// protocol.MaxAttachmentSize): 250 MB.
 const maxAttachmentSize = 250 << 20;
 
-/// A file picked, pasted, dropped or recorded, on its way to a note.
+/// A file picked, pasted, dropped or recorded, on its way to a note: a
+/// [path] (on the web, an object URL), or its [bytes].
 typedef NewFile = ({String name, int size, String? path, Uint8List? bytes});
 
 /// Sizes the way people read them.
@@ -52,15 +54,31 @@ final class Media {
         .whenComplete(() => _tokenFetch = null);
   }
 
-  /// A URL for [a] (or an image thumbnail: "320x320", "1080x0").
-  Future<Uri> url(Attachment a, {String? thumb}) async =>
-      api.fileUrl(a, await _fileToken(), thumb: a.isImage ? thumb : null);
+  /// A URL for [a] (or an image thumbnail: "320x320", "1080x0"), or for a
+  /// video's [poster] (thumbnails too).
+  Future<Uri> url(Attachment a, {String? thumb, bool poster = false}) async =>
+      api.fileUrl(a, await _fileToken(), thumb: a.isImage || poster ? thumb : null, poster: poster);
 
   /// A local file for [a]: its own copy while it waits to upload, else a
-  /// cached download. Null on the web, which has no files (use [url], or
-  /// [pendingBytes] for a file not uploaded yet).
-  Future<String?> file(Attachment a, {String? thumb, void Function(double fraction)? onProgress}) async {
+  /// cached download, or a video's [poster]. Null on the web, which has no
+  /// files (use [url], or [localUrl] for a file not uploaded yet).
+  Future<String?> file(
+    Attachment a, {
+    String? thumb,
+    bool poster = false,
+    void Function(double fraction)? onProgress,
+  }) async {
     if (!hasFiles) return null;
+    if (poster) {
+      if (a.poster.isEmpty) return null;
+      final path = await cachePath('poster-${thumb ?? 'file'}', a.id, a.poster);
+      if (await cached(path) case final hit?) return hit;
+      return _downloads[path] ??=
+          (() async => saveDownload(path, await api.download(await url(a, thumb: thumb, poster: true))))()
+              .whenComplete(() {
+                _downloads.remove(path); // a block: see below
+              });
+    }
     if (a.pending) return a.local.isEmpty ? null : a.local;
     final variant = a.isImage && thumb != null ? thumb : 'file';
     final path = await cachePath(variant, a.id, a.name);
@@ -103,6 +121,11 @@ final class Media {
     );
   }
 
-  /// The bytes of a file still waiting to upload, on the web.
+  /// Where a file still waiting to upload can be shown or played from: its
+  /// own copy's path, or on the web an object URL for its kept Blob.
+  Future<String?> localUrl(Attachment a) => files.localUrl(a.local);
+
+  /// The bytes of a file the web build queued before files were kept as
+  /// Blobs.
   Future<Uint8List?> pendingBytes(Attachment a) async => (await replica.upload(a.id))?.bytes;
 }

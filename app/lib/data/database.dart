@@ -46,8 +46,9 @@ class Meta extends Table {
 }
 
 /// Files attached here and not uploaded yet, oldest first. On native
-/// platforms [path] is the app's own copy of the file; the web build has no
-/// files to point at, so it keeps the [bytes].
+/// platforms [path] is the app's own copy of the file; on the web it names
+/// the Blob kept in IndexedDB (`idb:<id>`). [bytes] is only for rows the web
+/// build queued before that.
 class Uploads extends Table {
   TextColumn get id => text()();
   TextColumn get note => text()();

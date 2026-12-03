@@ -31,7 +31,11 @@ enum AddSource {
   photo('Take photo', Icons.photo_camera_outlined),
   video('Record video', Icons.videocam_outlined),
   memo('Voice memo', Icons.mic_none),
-  file('File', Icons.attach_file);
+  file('File', Icons.attach_file),
+
+  /// Videos only: the new-note menu's Video (the Add menu's first choice
+  /// already covers them).
+  videos('Choose video', Icons.video_library_outlined);
 
   const AddSource(this.label, this.icon);
   final String label;
@@ -40,29 +44,51 @@ enum AddSource {
   /// The camera is Android's (the system camera, through image_picker).
   bool get available => switch (this) {
     photo || video => _android,
+    videos => false,
     _ => true,
   };
 
   static List<AddSource> get offered => values.where((s) => s.available).toList();
 }
 
-Future<NewFile> _fromXFile(XFile f) async =>
-    (name: f.name, size: await f.length(), path: kIsWeb ? null : f.path, bytes: kIsWeb ? await f.readAsBytes() : null);
+// native builds only: the web picks through the browser's own dialog
+Future<NewFile> _fromXFile(XFile f) async => (name: f.name, size: await f.length(), path: f.path, bytes: null);
 
 Future<NewFile> _fromPicked(PlatformFile f) async => (
   name: f.name,
   size: await f.length() ?? 0,
-  path: kIsWeb ? null : f.path,
-  bytes: kIsWeb || f.path == null ? await f.readAsBytes() : null,
+  path: f.path,
+  bytes: f.path == null ? await f.readAsBytes() : null,
 );
+
+/// The browser's file dialog: each file an object URL, read only when it is
+/// kept (straight into IndexedDB, never whole into memory).
+Future<List<NewFile>> _browserFiles(String accept) async => [
+  for (final f in await files.pickBrowserFiles(accept: accept)) (name: f.name, size: f.size, path: f.url, bytes: null),
+];
 
 /// Asks for files from [source]; empty when the user backs out.
 Future<List<NewFile>> pickFrom(BuildContext context, AddSource source) async {
   final images = ImagePicker();
+  if (kIsWeb) {
+    switch (source) {
+      case AddSource.media:
+        return _browserFiles('image/*,video/*');
+      case AddSource.videos:
+        return _browserFiles('video/*');
+      case AddSource.file:
+        return _browserFiles('');
+      case AddSource.photo || AddSource.video || AddSource.memo:
+        break; // the memo records in the page; the camera is Android's
+    }
+  }
   switch (source) {
     case AddSource.media:
       if (_android) return Future.wait((await images.pickMultipleMedia()).map(_fromXFile));
       return Future.wait((await FilePicker.pickFiles(type: FileType.media)).map(_fromPicked));
+    case AddSource.videos:
+      if (_android) return Future.wait((await images.pickMultiVideo()).map(_fromXFile));
+      return Future.wait((await FilePicker.pickFiles(type: FileType.video)).map(_fromPicked));
     case AddSource.photo:
       final f = await images.pickImage(source: ImageSource.camera);
       return f == null ? const [] : [await _fromXFile(f)];

@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'database.dart';
+import 'upload_body.dart';
 
 /// Files here are real files.
 const hasFiles = true;
@@ -44,10 +45,18 @@ Future<String> keepCopy(String id, String name, {String? from, Uint8List? bytes}
 }
 
 /// The queued file's bytes, for the upload.
-Future<({Stream<List<int>> stream, int length})> openUpload(Upload u) async {
+Future<UploadBody> openUpload(Upload u) async {
   final f = File(u.path ?? '');
-  return (stream: f.openRead(), length: await f.length());
+  return UploadBody(f.openRead(), await f.length());
 }
+
+/// Where a file still waiting to upload can be shown or played from: its
+/// own copy's path.
+Future<String?> localUrl(String local) async => local.isEmpty ? null : local;
+
+/// The browser's file dialog; native builds use file_picker instead.
+Future<List<({String name, int size, String url})>> pickBrowserFiles({String accept = '', bool multiple = true}) =>
+    throw UnsupportedError('only on the web');
 
 /// Drops the copy once it has landed, or the upload was given up.
 Future<void> removeCopy(Upload u) async {

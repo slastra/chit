@@ -171,7 +171,9 @@ Future<List<String>> attachFiles(Replica replica, SyncEngine? engine, String not
       continue;
     }
     final id = randomId();
-    final path = files.hasFiles ? await files.keepCopy(id, f.name, from: f.path, bytes: f.bytes) : null;
+    // the app's own copy (a Blob in IndexedDB on the web), so the original
+    // can move or vanish before the upload runs
+    final path = await files.keepCopy(id, f.name, from: f.path, bytes: f.bytes);
     await replica.queueUpload(
       id: id,
       note: note,
@@ -179,7 +181,6 @@ Future<List<String>> attachFiles(Replica replica, SyncEngine? engine, String not
       type: guessType(f.name),
       size: f.size,
       path: path,
-      bytes: files.hasFiles ? null : f.bytes,
     );
   }
   unawaited(engine?.sendUploads());

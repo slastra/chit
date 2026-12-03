@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/protocol.dart';
 import 'http_client.dart';
+import 'upload_body.dart';
 
 /// The server said the session is gone (expired or revoked).
 final class Unauthorized implements Exception {
@@ -234,7 +235,32 @@ final class ChitApi {
       ..files.add(http.MultipartFile('file', counted, length, filename: name));
     // a 250 MB file on a slow uplink takes a while
     final resp = await http.Response.fromStream(await _http.send(req).timeout(const Duration(minutes: 30)));
-    final j = _decode(resp.statusCode, resp.body)! as Json;
+    return _attached(resp.statusCode, resp.body);
+  }
+
+  /// Uploads a queued file however this platform sends it: streamed, or
+  /// (on the web) a Blob the browser sends itself.
+  Future<({int seq, Json attachment})> uploadBody(
+    String note,
+    String id,
+    String name,
+    UploadBody body, {
+    void Function(int sent)? onProgress,
+  }) async {
+    if (body.stream case final stream?) return upload(note, id, name, stream, body.length, onProgress: onProgress);
+    final r = await sendStoredUpload(
+      Uri.parse('$server/api/chit/notes/$note/attachments'),
+      _headers,
+      id: id,
+      name: name,
+      stored: body.stored!,
+      onProgress: onProgress,
+    );
+    return _attached(r.status, r.body);
+  }
+
+  static ({int seq, Json attachment}) _attached(int status, String body) {
+    final j = _decode(status, body)! as Json;
     return (seq: (j['seq'] as num?)?.toInt() ?? 0, attachment: (j['attachment']! as Map).cast<String, Object?>());
   }
 
@@ -249,10 +275,10 @@ final class ChitApi {
   Future<String> fileToken() async => ((await _send('POST', '/api/files/token'))! as Json)['token']! as String;
 
   /// Where to download [a] (or one of its thumbnails, images only:
-  /// "320x320" or "1080x0") with a file token. The request needs no other
+  /// "320x320" or "1080x0"), or a video's [poster], with a file token. The request needs no other
   /// credentials.
-  Uri fileUrl(Attachment a, String fileToken, {String? thumb}) =>
-      Uri.parse('$server${a.path}').replace(queryParameters: {'token': fileToken, 'thumb': ?thumb});
+  Uri fileUrl(Attachment a, String fileToken, {String? thumb, bool poster = false}) =>
+      Uri.parse('$server${poster ? a.posterPath : a.path}').replace(queryParameters: {'token': fileToken, 'thumb': ?thumb});
 
   /// The body of a GET as it arrives.
   Future<Stream<List<int>>> download(Uri url) async {

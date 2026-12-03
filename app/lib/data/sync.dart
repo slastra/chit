@@ -7,6 +7,7 @@ import 'api.dart';
 import 'catch_up.dart';
 import 'database.dart';
 import 'replica.dart';
+import 'upload_body.dart';
 
 enum SyncPhase { connecting, online, offline, signedOut }
 
@@ -41,7 +42,7 @@ final class SyncEngine {
 
   /// Reads a queued file for upload, and drops its local copy after; the
   /// platform's file layer (local_files.dart) supplies both.
-  final Future<({Stream<List<int>> stream, int length})> Function(Upload u)? openUpload;
+  final Future<UploadBody> Function(Upload u)? openUpload;
   final Future<void> Function(Upload u)? removeCopy;
 
   /// A file the server turned away (too large, no longer allowed), with why.
@@ -335,7 +336,7 @@ final class SyncEngine {
         if (queue.isEmpty) return;
         final u = queue.first;
         _report(u.id, 0);
-        final ({Stream<List<int>> stream, int length}) file;
+        final UploadBody file;
         try {
           file = await open(u);
         } catch (_) {
@@ -346,12 +347,11 @@ final class SyncEngine {
           continue;
         }
         try {
-          final r = await api.upload(
+          final r = await api.uploadBody(
             u.note,
             u.id,
             u.name,
-            file.stream,
-            file.length,
+            file,
             onProgress: (sent) => _report(u.id, file.length == 0 ? 1 : sent / file.length),
           );
           await replica.finishUpload(r.attachment);
