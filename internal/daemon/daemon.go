@@ -54,7 +54,12 @@ type Daemon struct {
 	cfg       *config.Config
 	online    bool
 	signedIn  bool
+	refused   string // a token the server turned away
 	lastError string
+
+	// the upload queue's wait after a failure; the flush loop's own
+	uploadBackoff time.Duration
+	uploadRetryAt time.Time
 	people    []protocol.Person
 	peopleAt  time.Time
 
@@ -175,7 +180,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	defer ln.Close()
 
 	var wg sync.WaitGroup
-	for _, f := range []func(context.Context){d.syncLoop, d.flushLoop, d.pushLoop, d.notes.run} {
+	for _, f := range []func(context.Context){d.syncLoop, d.refreshLoop, d.flushLoop, d.pushLoop, d.notes.run} {
 		wg.Add(1)
 		go func() { defer wg.Done(); f(ctx) }()
 	}
@@ -195,8 +200,17 @@ func (d *Daemon) signIn(ctx context.Context) (*client.Client, error) {
 	if cfg.Server == "" || cfg.Token == "" {
 		return nil, client.ErrUnauthorized
 	}
+	// signed out: wait for chit login to save a new token, without asking
+	// the server about one it can only refuse
+	exp, hasExp := client.TokenExpiry(cfg.Token)
+	d.mu.Lock()
+	refused := cfg.Token == d.refused
+	d.mu.Unlock()
+	if refused || (hasExp && time.Now().After(exp)) {
+		return nil, client.ErrUnauthorized
+	}
 	c := client.New(cfg.Server, cfg.Token, d.device)
-	if exp, ok := client.TokenExpiry(cfg.Token); ok && time.Until(exp) < 72*time.Hour {
+	if hasExp && time.Until(exp) < refreshWithin {
 		if a, err := c.Refresh(ctx); err == nil {
 			cfg.Token, cfg.User = a.Token, a.User
 			c.Token = a.Token
@@ -204,6 +218,7 @@ func (d *Daemon) signIn(ctx context.Context) (*client.Client, error) {
 				d.logf("saving refreshed token: %v", err)
 			}
 		} else if errors.Is(err, client.ErrUnauthorized) {
+			d.refuse(cfg.Token)
 			return nil, err
 		}
 	}
@@ -227,6 +242,61 @@ func (d *Daemon) signIn(ctx context.Context) (*client.Client, error) {
 	d.cl, d.cfg, d.signedIn = c, cfg, true
 	d.mu.Unlock()
 	return c, nil
+}
+
+// refreshWithin is how close to expiring a token is traded for a fresh one
+// (PocketBase's last two weeks).
+const refreshWithin = 72 * time.Hour
+
+// refuse remembers a token the server turned away, so the signed-out wait
+// stops sending it.
+func (d *Daemon) refuse(token string) {
+	d.mu.Lock()
+	d.refused = token
+	d.mu.Unlock()
+}
+
+// refreshLoop keeps the session fresh while the stream stays up. signIn
+// refreshes only when the sync loop (re)connects, and a connection that
+// outlasts the token's last three days would let it expire underneath:
+// the next start then finds it dead.
+func (d *Daemon) refreshLoop(ctx context.Context) {
+	for sleep(ctx, time.Hour) {
+		if err := d.refreshIfDue(ctx); err != nil {
+			d.logf("refreshing the session: %v", err)
+		}
+	}
+}
+
+func (d *Daemon) refreshIfDue(ctx context.Context) error {
+	d.mu.Lock()
+	c, cfg, signedIn := d.cl, d.cfg, d.signedIn
+	d.mu.Unlock()
+	if !signedIn || c == nil || cfg == nil {
+		return nil
+	}
+	exp, ok := client.TokenExpiry(c.Token)
+	if !ok || time.Until(exp) >= refreshWithin {
+		return nil
+	}
+	a, err := c.Refresh(ctx)
+	if errors.Is(err, client.ErrUnauthorized) {
+		d.refuse(c.Token)
+	}
+	if err != nil {
+		return err
+	}
+	next := *cfg
+	next.Token, next.User = a.Token, a.User
+	if err := next.Save(); err != nil {
+		return err
+	}
+	// a new client, not a changed one: the other loops may be using it
+	fresh := client.New(c.Server, a.Token, c.Device)
+	d.mu.Lock()
+	d.cl, d.cfg = fresh, &next
+	d.mu.Unlock()
+	return nil
 }
 
 func sleep(ctx context.Context, dur time.Duration) bool {
@@ -328,6 +398,7 @@ func (d *Daemon) syncLoop(ctx context.Context) {
 			continue
 		}
 		if errors.Is(err, client.ErrUnauthorized) {
+			d.refuse(c.Token)
 			d.mu.Lock()
 			d.signedIn = false
 			d.mu.Unlock()
