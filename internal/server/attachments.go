@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +22,17 @@ import (
 func attach(app core.App, me *core.Record, device, noteID, id string, f *filesystem.File) (*protocol.Attachment, int64, error) {
 	if !recordID.MatchString(id) {
 		return nil, 0, errBadRequest
+	}
+	// a video is read before the transaction: ffmpeg takes a moment, and a
+	// write transaction holds every other writer meanwhile
+	ctype := contentType(f)
+	var video *videoInfo
+	if isVideo(ctype) && hasFFmpeg() {
+		if info, err := probeUpload(context.Background(), f); err == nil {
+			video = &info
+		} else {
+			app.Logger().Warn("reading an uploaded video", "name", f.OriginalName, "error", err)
+		}
 	}
 	var out protocol.Attachment
 	var seq int64
@@ -54,7 +66,12 @@ func attach(app core.App, me *core.Record, device, noteID, id string, f *filesys
 		rec.Set("file", f)
 		rec.Set("name", f.OriginalName)
 		rec.Set("size", f.Size)
-		rec.Set("type", contentType(f))
+		rec.Set("type", ctype)
+		if video != nil {
+			if err := setVideo(rec, *video); err != nil {
+				return err
+			}
+		}
 		if err := tx.Save(rec); err != nil {
 			return err
 		}

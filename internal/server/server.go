@@ -53,6 +53,7 @@ func Register(app core.App) *Broker {
 		g.POST("/invites", func(e *core.RequestEvent) error { return handleInvite(e, b) })
 		g.GET("/invites", handleInvites)
 		g.DELETE("/invites/{id}", handleCancelInvite)
+		go backfillVideos(se.App, b)
 		return se.Next()
 	})
 	return b

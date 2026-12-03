@@ -23,7 +23,8 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w" -o /out/chit-server ./cmd/chit-server
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata
+# ffmpeg reads uploaded videos: their size, length and a poster frame
+RUN apk add --no-cache ca-certificates tzdata ffmpeg
 COPY --from=build /out/chit-server /usr/local/bin/chit-server
 # served at the root by chit-server (CHIT_WEB)
 COPY --from=web /src/app/build/web /srv/web

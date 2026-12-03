@@ -210,6 +210,13 @@ carries its own body limit to match, past PocketBase's default 32 MB.
   then `GET /api/files/attachments/{id}/{file}?token=…`. Anyone who can see the note can
   download; everyone else gets 404. Add `&thumb=320x320` or `&thumb=1080x0` for an image
   preview.
+- **Video:** when ffmpeg is installed, the server reads an uploaded video before saving it:
+  `width` and `height` (the picture as it plays, a phone's quarter turn applied), `duration`
+  in seconds, and `poster`, a JPEG frame from a second in, at most 1280 wide. The poster
+  downloads like the file (`/api/files/attachments/{id}/{poster}?token=…`), thumbnails
+  included. Videos stored before that are read once in the background when the server
+  starts, each sent as a `record` change with no author, so nobody is told of an edit. A
+  video ffmpeg can't read keeps zeros and an empty poster, and clients fall back to 16:9.
 - **Remove:** an op setting `deleted` on the attachment (owner and editors). Nothing else
   on an attachment is writable through ops, and ops cannot create one.
 - A new member's share snapshot includes the note's attachments.

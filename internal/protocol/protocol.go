@@ -156,6 +156,14 @@ type Attachment struct {
 	Clocks  Clocks `json:"clocks"`
 	Created string `json:"created"`
 
+	// A video's poster frame (a JPEG, downloaded like File, thumbnails
+	// included), its picture's size as it plays, and its length in
+	// seconds. Empty when the server could not read the video.
+	Poster   string  `json:"poster,omitempty"`
+	Width    int     `json:"width,omitempty"`
+	Height   int     `json:"height,omitempty"`
+	Duration float64 `json:"duration,omitempty"`
+
 	// Set only in chitd's replica, for a file still waiting to upload: the
 	// server never sends them.
 	Pending bool   `json:"pending,omitempty"`

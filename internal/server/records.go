@@ -103,6 +103,11 @@ func attachmentOf(r *core.Record) protocol.Attachment {
 		Deleted: r.GetBool("deleted"),
 		Clocks:  clocksOf(r),
 		Created: dateOf(r, "created"),
+
+		Poster:   r.GetString("poster"),
+		Width:    r.GetInt("width"),
+		Height:   r.GetInt("height"),
+		Duration: r.GetFloat("duration"),
 	}
 }
 
