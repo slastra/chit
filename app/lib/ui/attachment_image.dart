@@ -28,9 +28,13 @@ class AttachmentImage extends ConsumerStatefulWidget {
     this.width,
     this.height,
     this.placeholderHeight,
+    this.poster = false,
   });
 
   final Attachment attachment;
+
+  /// A video's poster frame instead of the file itself.
+  final bool poster;
   final String? thumb;
   final BoxFit fit;
   final double? width;
@@ -49,8 +53,18 @@ class _AttachmentImageState extends ConsumerState<AttachmentImage> {
 
   Future<ImageProvider?> _resolve(Media media) async {
     final a = widget.attachment;
+    if (widget.poster) {
+      if (a.poster.isEmpty) return null;
+      if (files.hasFiles) {
+        final p = await media.file(a, thumb: widget.thumb, poster: true);
+        return p == null ? null : files.fileImage(p);
+      }
+      return NetworkImage((await media.url(a, thumb: widget.thumb, poster: true)).toString());
+    }
     if (a.pending) {
       if (files.hasFiles) return a.local.isEmpty ? null : files.fileImage(a.local);
+      // the web: the kept Blob, or a row queued as bytes before that
+      if (await media.localUrl(a) case final url?) return NetworkImage(url);
       final b = await media.pendingBytes(a);
       return b == null ? null : MemoryImage(b);
     }
@@ -65,7 +79,7 @@ class _AttachmentImageState extends ConsumerState<AttachmentImage> {
   Widget build(BuildContext context) {
     final media = ref.watch(mediaProvider);
     final a = widget.attachment;
-    final key = '${a.id}/${a.pending}/${widget.thumb}';
+    final key = '${a.id}/${a.pending}/${widget.thumb}/${widget.poster ? a.poster : ''}';
     if (media != null && key != _key) {
       _key = key;
       _image = _resolve(media);

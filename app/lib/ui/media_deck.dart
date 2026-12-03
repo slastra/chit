@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' as mk;
@@ -32,6 +33,30 @@ final class MediaDeck {
   VideoController get video => _video ??= VideoController(player);
   VideoController? _video;
 
+  /// Where the picture shows: the place last asked to play it ("card",
+  /// "note"), or "viewer" while the full-screen viewer is open (it puts
+  /// back the place it covered when it closes). Other views of the playing
+  /// video show its poster. On the web the picture is one <video> element,
+  /// and a browser pauses a media element whenever it leaves the page, so
+  /// two views drawing it at once would pull it back and forth. A place,
+  /// not a widget: a card rebuilt under the viewer is still the card.
+  final stage = ValueNotifier<String?>(null);
+
+  void setStage(String? place) {
+    if (stage.value == place) return;
+    final playing = player.state.playing;
+    stage.value = place;
+    // a video with nowhere left to show it: paused, not heard unseen
+    if (place == null) {
+      if (playing && _kind == MediaKind.video) unawaited(player.pause());
+      return;
+    }
+    // the move paused it on the web: carry on once it is in its new place
+    if (kIsWeb && playing) {
+      unawaited(Future<void>.delayed(const Duration(milliseconds: 150), player.play));
+    }
+  }
+
   /// How many views show each video, so one whose last view goes away (a
   /// card scrolled off, the viewer closed) is paused, not heard unseen.
   final _views = <String, int>{};
@@ -52,6 +77,9 @@ final class MediaDeck {
   /// leaves the newer one's state alone.
   int _turn = 0;
 
+  /// What the player has on it: a video, or a sound.
+  MediaKind? _kind;
+
   Future<void> toggle(Attachment a, Media media) async {
     if (current.value == a.id) {
       // nothing to pause while it is still being fetched: the player would
@@ -60,6 +88,7 @@ final class MediaDeck {
       return;
     }
     final turn = ++_turn;
+    _kind = a.kind;
     if (a.kind == MediaKind.video) video; // the picture needs its surface first
     // what played before stops now, not when the new one has arrived
     if (player.state.playing) unawaited(player.pause());
@@ -68,7 +97,8 @@ final class MediaDeck {
     try {
       final String source;
       if (a.pending) {
-        source = a.local;
+        // its own copy; on the web an object URL for the kept Blob
+        source = (await media.localUrl(a))!;
       } else if (files.hasFiles) {
         source = (await media.file(
           a,
@@ -81,6 +111,12 @@ final class MediaDeck {
       }
       if (turn != _turn) return; // another started meanwhile
       await player.open(mk.Media(source));
+      if (kIsWeb) {
+        // the picture moving to the view that asked for it (this frame or
+        // the next) pauses the element and cancels the start: start again
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        if (turn == _turn && !player.state.playing) await player.play();
+      }
     } catch (_) {
       if (turn == _turn) {
         current.value = null;
@@ -110,6 +146,7 @@ final class MediaDeck {
     unawaited(player.dispose());
     current.dispose();
     loading.dispose();
+    stage.dispose();
   }
 }
 

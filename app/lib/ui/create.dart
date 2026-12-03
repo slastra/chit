@@ -15,6 +15,7 @@ enum NewKind {
   note('Note', Icons.edit_outlined),
   list('List', Icons.check_box_outlined),
   image('Image', Icons.image_outlined),
+  video('Video', Icons.videocam_outlined),
   memo('Voice memo', Icons.mic_none),
   link('Link', Icons.link);
 
@@ -37,6 +38,9 @@ Future<void> startNote(BuildContext context, NewKind kind) async {
       await openNote(context, Uri(path: '/note/new', queryParameters: {'title': host, 'text': url}).toString());
     case NewKind.image:
       final picked = await pickFrom(context, AddSource.media);
+      if (context.mounted) await newNoteWithFiles(context, picked);
+    case NewKind.video:
+      final picked = await pickFrom(context, AddSource.videos);
       if (context.mounted) await newNoteWithFiles(context, picked);
     case NewKind.memo:
       final picked = await pickFrom(context, AddSource.memo);

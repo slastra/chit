@@ -104,13 +104,28 @@ class CardAudio extends ConsumerWidget {
   }
 }
 
-/// A video on a card (or in a note): a 16:9 tile that plays in place.
-/// Before it plays, a dark tile with a play button and its name; playing,
-/// the picture, paused or played by a tap, with a slim progress line and a
-/// button to open it full screen (where it keeps playing).
+/// A video on a card (or in a note), at its own shape: the server's size
+/// for it, or the player's once it plays, else 16:9. No taller than
+/// [maxHeight]: a taller one sits centered on black. Before it plays, its
+/// poster frame (or a tonal tile) with a play button, its name and length;
+/// playing, the picture, paused or played by a tap, with a slim progress
+/// line and a button to open it full screen (where it keeps playing).
 class InlineVideo extends ConsumerStatefulWidget {
-  const InlineVideo(this.attachment, {super.key});
+  const InlineVideo(this.attachment, {super.key, required this.place, this.maxHeight = NoteImages.maxHeight});
   final Attachment attachment;
+
+  /// Where it sits ("card", "note"): the picture shows in the place that
+  /// last asked for it ([MediaDeck.stage]).
+  final String place;
+  final double maxHeight;
+
+  /// The tile's shape: the video's own, kept between a tall phone video and
+  /// a wide film so neither ends up a sliver.
+  static double aspectOf(Attachment a, {int? playerWidth, int? playerHeight}) {
+    final known =
+        a.aspect ?? (playerWidth != null && playerHeight != null && playerHeight > 0 ? playerWidth / playerHeight : null);
+    return (known ?? 16 / 9).clamp(9 / 21, 21 / 9);
+  }
 
   @override
   ConsumerState<InlineVideo> createState() => _InlineVideoState();
@@ -131,122 +146,210 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
     super.dispose();
   }
 
+  /// Plays it here: brought from another view if it is already on the
+  /// player (and carried on), else started.
+  void _start() {
+    final a = widget.attachment;
+    _deck.setStage(widget.place);
+    if (_deck.current.value == a.id) {
+      if (!_deck.player.state.playing && _deck.loading.value == null) unawaited(_deck.player.play());
+    } else {
+      togglePlayback(ref, a);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = widget.attachment;
-    final scheme = Theme.of(context).colorScheme;
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: PlaybackBuilder(
-        attachment: a,
-        builder: (context, deck, mine, playing) {
-          if (!mine) {
-            // not started: a tile in the card's highest surface tone, which
-            // reads as a tile on any background
-            // the button in the room above the caption, never under it; on
-            // a tile too short for both at full size, the button steps down
-            return ColoredBox(
-              color: scheme.surfaceContainerHighest,
-              child: LayoutBuilder(
-                builder: (context, box) => Column(
-                  children: [
-                    Expanded(
-                      child: Center(
-                        child: IconButton.filled(
-                          tooltip: 'Play ${a.name}',
-                          style: box.maxHeight < 104 ? iconButtonSize(40, 24) : iconButtonSize(56, 24),
-                          onPressed: () => togglePlayback(ref, a),
-                          icon: const Icon(Icons.play_arrow_rounded),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                      child: Row(
-                        children: [
-                          Icon(Icons.movie_outlined, size: 16, color: scheme.onSurfaceVariant),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              a.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+    final poster = a.poster.isNotEmpty;
+    final length = a.duration > 0 ? formatDuration(Duration(milliseconds: (a.duration * 1000).round())) : null;
+
+    return PlaybackBuilder(
+      attachment: a,
+      builder: (context, deck, mine, playing) {
+        final aspect = InlineVideo.aspectOf(
+          a,
+          playerWidth: mine ? deck.player.state.width : null,
+          playerHeight: mine ? deck.player.state.height : null,
+        );
+        return LayoutBuilder(
+          builder: (context, box) {
+            final width = box.maxWidth.isFinite ? box.maxWidth : 360.0;
+            final height = (width / aspect).clamp(0.0, widget.maxHeight);
+            // the poster at the video's own shape, centered when the tile
+            // is capped: the same place the picture will play in
+            Widget posterImage() => Center(
+              child: AspectRatio(
+                aspectRatio: aspect,
+                child: AttachmentImage(a, poster: true, thumb: '1080x0', width: double.infinity, height: double.infinity),
               ),
             );
-          }
-          return ColoredBox(
-            color: Colors.black,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                GestureDetector(
-                  onTap: () => togglePlayback(ref, a),
-                  child: Video(controller: deck.video, controls: NoVideoControls, fill: Colors.black),
-                ),
-                // while it is fetched, the loading indicator stands where
-                // the play button was: a play button there reads as a
-                // missed tap, and has nothing to play yet
-                ValueListenableBuilder(
-                  valueListenable: deck.loading,
-                  builder: (context, loading, _) => loading != null
-                      ? const Center(child: LoadingIndicator(contained: true))
-                      : playing
-                      ? const SizedBox.shrink()
-                      : Center(
-                          child: IconButton.filled(
-                            tooltip: 'Play',
-                            style: iconButtonSize(56, 24),
-                            onPressed: () => togglePlayback(ref, a),
-                            icon: const Icon(Icons.play_arrow_rounded),
-                          ),
-                        ),
-                ),
-                // bottom end, clear of the card's selection check, on a scrim
-                // so it shows over any picture
-                Positioned(
-                  right: 4,
-                  bottom: 8,
-                  child: IconButton(
-                    tooltip: 'Full screen',
-                    style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
-                    onPressed: () => openAttachment(context, a),
-                    icon: const Icon(Icons.fullscreen),
-                  ),
-                ),
-                ValueListenableBuilder(
-                  valueListenable: deck.loading,
-                  builder: (context, loading, _) => Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: loading != null
-                        ? LinearProgressIndicator(value: loading == 0 ? null : loading, minHeight: 4)
-                        : _Progress(
-                            player: deck.player,
-                            builder: (context, at, total) {
-                              final ms = total.inMilliseconds;
-                              return LinearProgressIndicator(
-                                value: ms == 0 ? 0 : (at.inMilliseconds / ms).clamp(0.0, 1.0),
-                                minHeight: 4,
-                                color: scheme.primary,
-                                backgroundColor: Colors.white24,
-                              );
-                            },
-                          ),
-                  ),
-                ),
-              ],
+            // the picture where it was last asked for; any other view of
+            // it (the card under a detail pane) keeps its poster
+            return SizedBox(
+              height: height,
+              child: ValueListenableBuilder(
+                valueListenable: deck.stage,
+                builder: (context, stage, _) => mine && stage == widget.place
+                    ? _playing(context, deck, playing, posterImage)
+                    : _idle(context, poster, posterImage, length, height),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// Not started: the poster on black, or a tile in the card's highest
+  /// surface tone when there is none (which reads as a tile on any
+  /// background). The button in the room above the caption, never under
+  /// it; on a tile too short for both at full size, the button steps down.
+  Widget _idle(BuildContext context, bool poster, Widget Function() posterImage, String? length, double height) {
+    final a = widget.attachment;
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    // on a picture the caption is white on a scrim; on the tile, the tile's ink
+    final ink = poster ? Colors.white : scheme.onSurfaceVariant;
+    final caption = Padding(
+      padding: const EdgeInsets.fromLTRB(12, 16, 8, 8),
+      child: Row(
+        children: [
+          Icon(Icons.movie_outlined, size: 16, color: ink),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              a.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.labelMedium?.copyWith(color: ink),
             ),
-          );
-        },
+          ),
+          if (length != null) ...[
+            const SizedBox(width: 8),
+            Text(length, style: text.labelMedium?.copyWith(color: ink, fontFeatures: const [FontFeature.tabularFigures()])),
+          ],
+          if (a.pending) ...[const SizedBox(width: 8), UploadMark(a, size: 16, onImage: poster)],
+        ],
+      ),
+    );
+    return ColoredBox(
+      color: poster ? Colors.black : scheme.surfaceContainerHighest,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (poster) posterImage(),
+          Column(
+            children: [
+              Expanded(
+                child: Center(
+                  child: IconButton.filled(
+                    tooltip: 'Play ${a.name}',
+                    style: height < 104 ? iconButtonSize(40, 24) : iconButtonSize(56, 24),
+                    onPressed: _start,
+                    icon: const Icon(Icons.play_arrow_rounded),
+                  ),
+                ),
+              ),
+              if (poster)
+                DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x00000000), Color(0x99000000)],
+                    ),
+                  ),
+                  child: caption,
+                )
+              else
+                caption,
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// On the player: the picture, with the poster held over it while the
+  /// file is fetched.
+  Widget _playing(BuildContext context, MediaDeck deck, bool playing, Widget Function() posterImage) {
+    final a = widget.attachment;
+    return ColoredBox(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            onTap: () => togglePlayback(ref, a),
+            child: Video(controller: deck.video, controls: NoVideoControls, fill: Colors.black),
+          ),
+          // while it is fetched, the poster, and the loading indicator
+          // where the play button was: a play button there reads as a
+          // missed tap, and has nothing to play yet
+          ValueListenableBuilder(
+            valueListenable: deck.loading,
+            builder: (context, loading, _) => loading != null
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (a.poster.isNotEmpty) posterImage(),
+                      const Center(child: LoadingIndicator(contained: true)),
+                    ],
+                  )
+                : playing
+                ? const SizedBox.shrink()
+                : Center(
+                    child: IconButton.filled(
+                      tooltip: 'Play',
+                      style: iconButtonSize(56, 24),
+                      onPressed: () => togglePlayback(ref, a),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                    ),
+                  ),
+          ),
+          // bottom end, clear of the card's selection check, on a scrim
+          // so it shows over any picture
+          Positioned(
+            right: 4,
+            bottom: 8,
+            child: IconButton(
+              tooltip: 'Full screen',
+              style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+              onPressed: () => openAttachment(context, a),
+              icon: const Icon(Icons.fullscreen),
+            ),
+          ),
+          // white on the picture: the scheme's primary is black on the
+          // web's light theme, and would vanish on a dark frame
+          ValueListenableBuilder(
+            valueListenable: deck.loading,
+            builder: (context, loading, _) => Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: loading != null
+                  ? LinearProgressIndicator(
+                      value: loading == 0 ? null : loading,
+                      minHeight: 4,
+                      color: Colors.white,
+                      backgroundColor: Colors.white24,
+                    )
+                  : _Progress(
+                      player: deck.player,
+                      builder: (context, at, total) {
+                        final ms = total.inMilliseconds;
+                        return LinearProgressIndicator(
+                          value: ms == 0 ? 0 : (at.inMilliseconds / ms).clamp(0.0, 1.0),
+                          minHeight: 4,
+                          color: Colors.white,
+                          backgroundColor: Colors.white24,
+                        );
+                      },
+                    ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -268,6 +371,9 @@ class VideoView extends ConsumerStatefulWidget {
 
 class _VideoViewState extends ConsumerState<VideoView> {
   late final MediaDeck _deck = ref.read(mediaDeckProvider);
+
+  /// The place the viewer took the picture from, given back on close.
+  String? _covered;
   bool _shown = true;
   Timer? _hide;
   StreamSubscription<bool>? _playing;
@@ -276,6 +382,9 @@ class _VideoViewState extends ConsumerState<VideoView> {
   void initState() {
     super.initState();
     _deck.showing(widget.attachment.id);
+    // after this build: the card's view of it rebuilds when the stage moves
+    _covered = _deck.stage.value;
+    scheduleMicrotask(() => _deck.setStage('viewer'));
     // start it, unless it is already the one playing (opened from a card)
     final media = ref.read(mediaProvider);
     if (_deck.current.value != widget.attachment.id && media != null) {
@@ -289,6 +398,8 @@ class _VideoViewState extends ConsumerState<VideoView> {
   void dispose() {
     _hide?.cancel();
     unawaited(_playing?.cancel());
+    final covered = _covered;
+    scheduleMicrotask(() => _deck.setStage(covered));
     _deck.hidden(widget.attachment.id);
     super.dispose();
   }

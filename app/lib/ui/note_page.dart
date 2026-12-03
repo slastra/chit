@@ -21,6 +21,7 @@ import '../state/providers.dart';
 import 'note_colors.dart';
 import 'app.dart' show themeSpecProvider;
 import 'attachments.dart';
+import 'media_player.dart' show InlineVideo;
 import 'check_motion.dart';
 import '../notifications.dart';
 import 'create.dart' show newNoteDefaults;
@@ -521,7 +522,8 @@ class _NotePageState extends ConsumerState<NotePage> {
     final isList = note?.isList ?? _listWhileNew;
     final attached = lib.attachments[_id] ?? const <Attachment>[];
     final images = attached.where((a) => a.isImage).toList();
-    final others = attached.where((a) => !a.isImage).toList();
+    final videos = attached.where((a) => a.kind == MediaKind.video).toList();
+    final others = attached.where((a) => !a.isImage && a.kind != MediaKind.video).toList();
     final items = lib.items[_id] ?? const <Item>[];
     final open = items.where((i) => !i.checked).toList();
     final checked = items.where((i) => i.checked).toList();
@@ -785,6 +787,14 @@ class _NotePageState extends ConsumerState<NotePage> {
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: NoteImages(images: images),
+                              ),
+                            // then videos, each at its own shape, in place
+                            // (removed from the viewer, like pictures)
+                            for (final v in videos)
+                              Padding(
+                                key: ValueKey(v.id),
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: ClipRRect(borderRadius: cardRadius(context), child: InlineVideo(v, place: 'note')),
                               ),
                             TextField(
                               contentInsertionConfiguration: _insertion,

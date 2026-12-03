@@ -217,6 +217,17 @@ final class Attachment {
   bool get deleted => json['deleted'] == true;
   String get created => json['created'] as String? ?? '';
 
+  /// A video's poster frame (a JPEG with picture thumbnails), its
+  /// picture's size as it plays, and its length in seconds: what the
+  /// server read from it. Empty and zero when it couldn't.
+  String get poster => json['poster'] as String? ?? '';
+  int get width => (json['width'] as num?)?.toInt() ?? 0;
+  int get height => (json['height'] as num?)?.toInt() ?? 0;
+  double get duration => (json['duration'] as num?)?.toDouble() ?? 0;
+
+  /// Width over height, when the server read it.
+  double? get aspect => width > 0 && height > 0 ? width / height : null;
+
   /// What the app does with it: show, play, page through, or offer.
   late final MediaKind kind = MediaKind.of(type, name);
   bool get isImage => kind == MediaKind.image;
@@ -230,6 +241,7 @@ final class Attachment {
   String get local => json['local'] as String? ?? '';
 
   String get path => '/api/files/${Collections.attachments}/$id/$file';
+  String get posterPath => '/api/files/${Collections.attachments}/$id/$poster';
 }
 
 /// What a recorded voice memo's name starts with; a file named so gets the

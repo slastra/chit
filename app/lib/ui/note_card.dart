@@ -172,7 +172,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
         children: [
           // pictures lead the card
           if (images.isNotEmpty) _CardImages(images: images),
-          if (videos.isNotEmpty) InlineVideo(videos.first),
+          if (videos.isNotEmpty) InlineVideo(videos.first, place: 'card'),
           // content: title, then the text or the open items
           if (hasText)
             Padding(
