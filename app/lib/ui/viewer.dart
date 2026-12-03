@@ -295,11 +295,13 @@ class _Other extends StatelessWidget {
   }
 }
 
-/// The viewer's dark scheme from the app's primary, on black. Made once per
-/// primary: a swipe between pictures rebuilds the page.
+/// The viewer's dark scheme from the app's primary, on black, in the app's
+/// own variant: monochrome on the web (a tonal spot from its black or white
+/// primary would invent a hue), tonal spot elsewhere. Made once per primary:
+/// a swipe between pictures rebuilds the page.
 ColorScheme _darkScheme(Color primary) => _dark[primary] ??= ColorScheme.fromSeed(
   seedColor: primary,
   brightness: Brightness.dark,
-  dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
+  dynamicSchemeVariant: appSchemeVariant,
 ).copyWith(surface: Colors.black, onSurface: Colors.white);
 final _dark = <Color, ColorScheme>{};

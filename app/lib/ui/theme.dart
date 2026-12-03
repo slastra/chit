@@ -24,9 +24,14 @@ ThemeData buildTheme(ColorScheme? dynamicScheme, Brightness brightness, [ThemeSp
             ColorScheme.fromSeed(
               seedColor: seed,
               brightness: brightness,
-              dynamicSchemeVariant: kIsWeb ? DynamicSchemeVariant.monochrome : DynamicSchemeVariant.tonalSpot,
+              dynamicSchemeVariant: appSchemeVariant,
             ),
       );
+
+/// How chit's own schemes are made from a seed: monochrome on the web,
+/// tonal spot elsewhere. Screens that make a scheme of their own (the
+/// viewer's dark one) follow it, so the web stays black and white.
+const appSchemeVariant = kIsWeb ? DynamicSchemeVariant.monochrome : DynamicSchemeVariant.tonalSpot;
 
 /// Material's shape scale (extra small 4, small 8, medium 12, large 16,
 /// extra large 28, full), scaled as a whole so its medium step is the
