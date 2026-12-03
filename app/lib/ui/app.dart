@@ -54,42 +54,53 @@ final _router = Provider<GoRouter>((ref) {
       return atLogin ? '/' : null;
     },
     routes: [
-      GoRoute(path: '/', builder: (_, _) => const HomePage()),
+      // notes sit on the board: a note's link opened as it is (a reload on
+      // the web, a link from elsewhere) gets the board under it. Pushes
+      // build only their own page, so opening one from the app is the same
+      GoRoute(
+        path: '/',
+        builder: (_, _) => const HomePage(),
+        routes: [
+          GoRoute(
+            path: 'note/new',
+            pageBuilder: (context, state) => _notePage(
+              context,
+              state,
+              NoteOrigins.fresh,
+              (pane) => NotePage(
+                list: state.uri.queryParameters['list'] == '1',
+                initialTitle: state.uri.queryParameters['title'] ?? '',
+                initialBody: state.uri.queryParameters['text'] ?? '',
+                inPane: pane,
+              ),
+            ),
+          ),
+          GoRoute(
+            path: 'note/:id',
+            pageBuilder: (context, state) => _notePage(
+              context,
+              state,
+              state.pathParameters['id']!,
+              (pane) => NotePage(noteId: state.pathParameters['id'], inPane: pane),
+            ),
+            routes: [
+              // an attachment, full screen above everything, the detail
+              // pane too
+              GoRoute(
+                path: 'file/:att',
+                pageBuilder: (context, state) => MaterialPage(
+                  key: state.pageKey,
+                  fullscreenDialog: true,
+                  child: ViewerPage(noteId: state.pathParameters['id']!, attachmentId: state.pathParameters['att']!),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
       GoRoute(path: '/invite/:token', builder: (_, state) => InvitePage(token: state.pathParameters['token']!)),
       GoRoute(path: '/reset/:token', builder: (_, state) => ResetPage(token: state.pathParameters['token']!)),
-      // an attachment, full screen above everything, the detail pane too
-      GoRoute(
-        path: '/note/:id/file/:att',
-        pageBuilder: (context, state) => MaterialPage(
-          key: state.pageKey,
-          fullscreenDialog: true,
-          child: ViewerPage(noteId: state.pathParameters['id']!, attachmentId: state.pathParameters['att']!),
-        ),
-      ),
-      GoRoute(
-        path: '/note/new',
-        pageBuilder: (context, state) => _notePage(
-          context,
-          state,
-          NoteOrigins.fresh,
-          (pane) => NotePage(
-            list: state.uri.queryParameters['list'] == '1',
-            initialTitle: state.uri.queryParameters['title'] ?? '',
-            initialBody: state.uri.queryParameters['text'] ?? '',
-            inPane: pane,
-          ),
-        ),
-      ),
-      GoRoute(
-        path: '/note/:id',
-        pageBuilder: (context, state) => _notePage(
-          context,
-          state,
-          state.pathParameters['id']!,
-          (pane) => NotePage(noteId: state.pathParameters['id'], inPane: pane),
-        ),
-      ),
     ],
   );
 });
