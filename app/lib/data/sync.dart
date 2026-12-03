@@ -60,6 +60,13 @@ final class SyncEngine {
   bool _sending = false;
   Timer? _uploadRetry;
 
+  /// How long until a failed upload is tried again: 15 seconds, doubling
+  /// to 10 minutes while it keeps failing (each try sends the whole file),
+  /// back to 15 once one lands.
+  Duration _uploadBackoff = _firstUploadRetry;
+  static const _firstUploadRetry = Duration(seconds: 15);
+  static const _lastUploadRetry = Duration(minutes: 10);
+
   final _status = StreamController<SyncStatus>.broadcast();
   SyncStatus _current = const SyncStatus(SyncPhase.connecting);
   SyncStatus get status => _current;
@@ -356,6 +363,7 @@ final class SyncEngine {
           );
           await replica.finishUpload(r.attachment);
           await removeCopy?.call(u);
+          _uploadBackoff = _firstUploadRetry;
         } on ApiError catch (e) {
           // turned away for good: too large, the note gone, no longer an
           // editor; busy or throttled answers are worth another try
@@ -374,7 +382,9 @@ final class SyncEngine {
       _set(SyncPhase.signedOut, 'signed out');
     } catch (_) {
       _uploadRetry?.cancel();
-      _uploadRetry = Timer(const Duration(seconds: 15), () => unawaited(sendUploads()));
+      _uploadRetry = Timer(_uploadBackoff, () => unawaited(sendUploads()));
+      final next = _uploadBackoff * 2;
+      _uploadBackoff = next > _lastUploadRetry ? _lastUploadRetry : next;
     } finally {
       _sending = false;
     }

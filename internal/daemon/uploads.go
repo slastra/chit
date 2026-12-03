@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/slastra/chit/internal/capture"
 	"github.com/slastra/chit/internal/client"
@@ -74,6 +75,13 @@ func copyFile(src, dst string) error {
 
 // flushUploads sends queued files, one at a time, but only once the outbox
 // is empty: a file's note must reach the server before the file does.
+// How long a failed upload waits before the next try: 15 seconds, doubling
+// to 10 minutes while it keeps failing.
+const (
+	firstUploadRetry = 15 * time.Second
+	lastUploadRetry  = 10 * time.Minute
+)
+
 func (d *Daemon) flushUploads(ctx context.Context, c *client.Client) (int, error) {
 	if n, err := d.rep.PendingCount(); err != nil || n > 0 {
 		return 0, err
@@ -81,6 +89,11 @@ func (d *Daemon) flushUploads(ctx context.Context, c *client.Client) (int, error
 	ups, err := d.rep.PendingUploads()
 	if err != nil || len(ups) == 0 {
 		return 0, err
+	}
+	// a file that keeps failing waits longer each time: every try sends
+	// the whole of it
+	if time.Now().Before(d.uploadRetryAt) {
+		return 0, nil
 	}
 	u := ups[0]
 	resp, err := c.Upload(ctx, u.Note, u.ID, u.Path)
@@ -96,8 +109,15 @@ func (d *Daemon) flushUploads(ctx context.Context, c *client.Client) (int, error
 			signal(d.dirty)
 			return 1, nil
 		}
-		return 0, err
+		if ctx.Err() != nil {
+			return 0, err
+		}
+		d.uploadBackoff = min(max(d.uploadBackoff*2, firstUploadRetry), lastUploadRetry)
+		d.uploadRetryAt = time.Now().Add(d.uploadBackoff)
+		d.logf("upload of %s: %v (again in %s)", filepath.Base(u.Path), err, d.uploadBackoff)
+		return 0, nil
 	}
+	d.uploadBackoff, d.uploadRetryAt = 0, time.Time{}
 	if err := d.rep.FinishUpload(u.ID, &resp.Attachment); err != nil {
 		return 0, err
 	}

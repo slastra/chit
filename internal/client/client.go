@@ -233,7 +233,8 @@ func (c *Client) Upload(ctx context.Context, noteID, id, path string) (*protocol
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", c.Token)
 	req.Header.Set("X-Chit-Device", c.Device)
-	up := &http.Client{Timeout: 10 * time.Minute}
+	// a 250 MB file on a slow uplink takes a while (the app allows the same)
+	up := &http.Client{Timeout: 30 * time.Minute}
 	resp, err := up.Do(req)
 	if err != nil {
 		return nil, err
