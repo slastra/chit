@@ -9,25 +9,22 @@ import 'local_files_web.dart' show storedBlob;
 
 http.Client makeHttpClient() => FetchClient(mode: RequestMode.cors);
 
-/// Posts the Blob kept under [stored] as a multipart upload ("id" and
-/// "file"), with XMLHttpRequest: fetch can't report how much of a body has
-/// gone, and would read the whole file into memory first. The browser
-/// streams the Blob from disk.
-Future<({int status, String body})> sendStoredUpload(
+/// Sends bytes [start] to [end] of the Blob kept under [stored] as one
+/// piece of a chunked upload, with XMLHttpRequest: fetch can't report how
+/// much of a body has gone. The browser reads the slice from disk as it
+/// sends.
+Future<({int status, String body})> sendStoredPiece(
   Uri url,
   Map<String, String> headers, {
-  required String id,
-  required String name,
   required String stored,
+  required int start,
+  required int end,
   void Function(int sent)? onProgress,
-  Duration timeout = const Duration(minutes: 30),
+  Duration timeout = const Duration(minutes: 3),
 }) async {
   final blob = await storedBlob(stored);
   if (blob == null) throw http.ClientException('the file is no longer on this device', url);
-  final form = web.FormData()
-    ..append('id', id.toJS)
-    ..append('file', blob, name);
-  final xhr = web.XMLHttpRequest()..open('POST', url.toString());
+  final xhr = web.XMLHttpRequest()..open('PATCH', url.toString());
   headers.forEach((k, v) => xhr.setRequestHeader(k, v));
   xhr.timeout = timeout.inMilliseconds;
   final c = Completer<({int status, String body})>();
@@ -42,6 +39,6 @@ Future<({int status, String body})> sendStoredUpload(
   xhr.onerror = ((web.Event _) => fail('the upload was cut off')).toJS;
   xhr.ontimeout = ((web.Event _) => fail('the upload timed out')).toJS;
   xhr.onabort = ((web.Event _) => fail('the upload was stopped')).toJS;
-  xhr.send(form);
+  xhr.send(blob.slice(start, end, 'application/octet-stream'));
   return c.future;
 }

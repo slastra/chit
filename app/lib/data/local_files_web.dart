@@ -75,7 +75,7 @@ Future<UploadBody> openUpload(Upload u) async {
     return UploadBody.stored(p, blob.size);
   }
   final b = u.bytes ?? Uint8List(0);
-  return UploadBody(Stream<List<int>>.value(b), b.length);
+  return UploadBody((start, end) => Stream<List<int>>.value(Uint8List.sublistView(b, start, end)), b.length);
 }
 
 final _urls = <String, String>{};

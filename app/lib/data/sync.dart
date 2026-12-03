@@ -61,8 +61,8 @@ final class SyncEngine {
   Timer? _uploadRetry;
 
   /// How long until a failed upload is tried again: 15 seconds, doubling
-  /// to 10 minutes while it keeps failing (each try sends the whole file),
-  /// back to 15 once one lands.
+  /// to 10 minutes while it keeps failing, back to 15 once one lands. The
+  /// server keeps the pieces it got, so each try carries on from there.
   Duration _uploadBackoff = _firstUploadRetry;
   static const _firstUploadRetry = Duration(seconds: 15);
   static const _lastUploadRetry = Duration(minutes: 10);
@@ -354,7 +354,7 @@ final class SyncEngine {
           continue;
         }
         try {
-          final r = await api.uploadBody(
+          final r = await api.upload(
             u.note,
             u.id,
             u.name,

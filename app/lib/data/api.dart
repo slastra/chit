@@ -212,57 +212,95 @@ final class ChitApi {
     return [for (final p in (j['items'] as List? ?? const [])) Person.fromJson((p as Map).cast())];
   }
 
-  /// Uploads one file to [note] as attachment [id] (client-made, so a retry
-  /// after a lost answer is harmless). The server reads the name, size and
-  /// type itself. [onProgress] hears the bytes handed to the connection.
-  Future<({int seq, Json attachment})> upload(
-    String note,
-    String id,
-    String name,
-    Stream<List<int>> bytes,
-    int length, {
-    void Function(int sent)? onProgress,
-  }) async {
-    var sent = 0;
-    final counted = bytes.map((chunk) {
-      sent += chunk.length;
-      onProgress?.call(sent);
-      return chunk;
-    });
-    final req = http.MultipartRequest('POST', Uri.parse('$server/api/chit/notes/$note/attachments'))
-      ..headers.addAll(_headers)
-      ..fields['id'] = id
-      ..files.add(http.MultipartFile('file', counted, length, filename: name));
-    // a 250 MB file on a slow uplink takes a while
-    final resp = await http.Response.fromStream(await _http.send(req).timeout(const Duration(minutes: 30)));
-    return _attached(resp.statusCode, resp.body);
-  }
+  /// Bytes per piece of an upload: a slow uplink finishes one well inside
+  /// a proxy's one-minute limit (docs/design.md, Attachments).
+  static const uploadPiece = 4 << 20;
 
-  /// Uploads a queued file however this platform sends it: streamed, or
-  /// (on the web) a Blob the browser sends itself.
-  Future<({int seq, Json attachment})> uploadBody(
+  /// Uploads a queued file to [note] as attachment [id] (client-made, so a
+  /// retry after a lost answer is harmless), a piece at a time. An upload
+  /// the server holds part of carries on from there, and a piece that fails
+  /// is tried again from wherever the server says it got to. [onProgress]
+  /// hears the bytes sent so far.
+  Future<({int seq, Json attachment})> upload(
     String note,
     String id,
     String name,
     UploadBody body, {
     void Function(int sent)? onProgress,
+    Duration retryDelay = const Duration(seconds: 2),
   }) async {
-    if (body.stream case final stream?) return upload(note, id, name, stream, body.length, onProgress: onProgress);
-    final r = await sendStoredUpload(
-      Uri.parse('$server/api/chit/notes/$note/attachments'),
-      _headers,
-      id: id,
-      name: name,
-      stored: body.stored!,
-      onProgress: onProgress,
+    Future<_UploadState> start() async => _UploadState(
+      await _send('POST', '/api/chit/notes/$note/uploads', body: {'id': id, 'name': name, 'size': body.length})
+          as Json,
     );
-    return _attached(r.status, r.body);
+    var state = await start();
+    var failed = 0;
+    while (state.attachment == null) {
+      final from = state.offset;
+      onProgress?.call(from);
+      final to = from + uploadPiece < body.length ? from + uploadPiece : body.length;
+      try {
+        state = await _sendPiece(id, body, from, to, (n) => onProgress?.call(from + n));
+        failed = 0;
+        continue;
+      } on Unauthorized {
+        rethrow;
+      } on ApiError catch (e) {
+        // 404: the server dropped it; start over. Other refusals are final.
+        if (e.status != 404 && e.status < 500 && e.status != 408 && e.status != 429) rethrow;
+        if (++failed >= _pieceTries) rethrow;
+      } catch (_) {
+        // cut off, timed out, offline
+        if (++failed >= _pieceTries) rethrow;
+      }
+      await Future<void>.delayed(retryDelay * failed);
+      state = await start(); // where did it get to?
+    }
+    onProgress?.call(body.length);
+    return (seq: state.seq, attachment: state.attachment!);
   }
 
-  static ({int seq, Json attachment}) _attached(int status, String body) {
-    final j = _decode(status, body)! as Json;
-    return (seq: (j['seq'] as num?)?.toInt() ?? 0, attachment: (j['attachment']! as Map).cast<String, Object?>());
+  /// How many times in a row a piece may fail before [upload] gives up (the
+  /// sync engine tries again later, from where it got to).
+  static const _pieceTries = 4;
+
+  Future<_UploadState> _sendPiece(String id, UploadBody body, int from, int to, void Function(int sent) onProgress) async {
+    final url = Uri.parse('$server/api/chit/uploads/$id');
+    final headers = {..._headers, 'Upload-Offset': '$from', 'Content-Type': 'application/octet-stream'};
+    // 4 MB at 1 Mbps is half a minute; the last piece also waits for the
+    // server to store the file (and read a video)
+    const timeout = Duration(minutes: 3);
+    final ({int status, String body}) r;
+    if (body.read case final read?) {
+      var sent = 0;
+      final req = _PieceRequest(
+        url,
+        read(from, to).map((chunk) {
+          sent += chunk.length;
+          onProgress(sent);
+          return chunk;
+        }),
+      )
+        ..headers.addAll(headers)
+        ..contentLength = to - from;
+      final resp = await http.Response.fromStream(await _http.send(req).timeout(timeout));
+      r = (status: resp.statusCode, body: resp.body);
+    } else {
+      r = await sendStoredPiece(
+        url,
+        headers,
+        stored: body.stored!,
+        start: from,
+        end: to,
+        onProgress: onProgress,
+        timeout: timeout,
+      );
+    }
+    // 409: the server holds a different amount; its answer says where to go on
+    if (r.status == 409) return _UploadState(jsonDecode(r.body) as Json);
+    return _UploadState(_decode(r.status, r.body)! as Json);
   }
+
 
   /// Says this device has [note] open (and whether it is typing in it), or
   /// that it has left it. The server forgets it 40 seconds after the last
@@ -446,4 +484,25 @@ final class ChitApi {
   }
 
   void close() => _http.close();
+}
+
+/// Where a chunked upload stands: [offset] bytes are on the server; once the
+/// last piece lands, [attachment] is the file and [seq] its feed position.
+extension type _UploadState(Json j) {
+  int get offset => (j['offset'] as num?)?.toInt() ?? 0;
+  int get seq => (j['seq'] as num?)?.toInt() ?? 0;
+  Json? get attachment => (j['attachment'] as Map?)?.cast<String, Object?>();
+}
+
+/// A PATCH whose body is read as the connection takes it, so progress
+/// follows the network rather than the disk.
+final class _PieceRequest extends http.BaseRequest {
+  _PieceRequest(Uri url, this._body) : super('PATCH', url);
+  final Stream<List<int>> _body;
+
+  @override
+  http.ByteStream finalize() {
+    super.finalize();
+    return http.ByteStream(_body);
+  }
 }

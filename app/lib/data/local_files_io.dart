@@ -47,7 +47,7 @@ Future<String> keepCopy(String id, String name, {String? from, Uint8List? bytes}
 /// The queued file's bytes, for the upload.
 Future<UploadBody> openUpload(Upload u) async {
   final f = File(u.path ?? '');
-  return UploadBody(f.openRead(), await f.length());
+  return UploadBody(f.openRead, await f.length());
 }
 
 /// Where a file still waiting to upload can be shown or played from: its

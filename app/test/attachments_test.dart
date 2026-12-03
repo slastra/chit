@@ -8,6 +8,7 @@ import 'package:chit/data/api.dart';
 import 'package:chit/data/database.dart';
 import 'package:chit/data/media.dart';
 import 'package:chit/data/replica.dart';
+import 'package:chit/data/upload_body.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,35 +151,36 @@ void main() {
   });
 
   group('api', () {
-    test('upload sends the id and file as multipart, and reports progress', () async {
-      http.BaseRequest? seen;
-      String? body;
-      final client = MockClient.streaming((req, stream) async {
-        seen = req;
-        body = utf8.decode(await stream.toBytes(), allowMalformed: true);
-        return http.StreamedResponse(
-          Stream.value(utf8.encode(jsonEncode({'seq': 7, 'attachment': landed(photo)}))),
-          200,
-        );
-      });
-      final api = ChitApi(server: 'https://chit.example/', token: 'tok', device: 'desk', client: client);
+    test('upload sends the file in pieces at their offsets, and reports progress', () async {
+      final size = (ChitApi.uploadPiece * 2.5).round();
+      final file = Uint8List.fromList(List.generate(size, (i) => i & 0xff));
+      final server = _FakeUploads(size);
+      final api = ChitApi(server: 'https://chit.example/', token: 'tok', device: 'desk', client: server.client);
       final sent = <int>[];
-      final r = await api.upload(
-        note,
-        photo,
-        'photo.jpg',
-        Stream.value(Uint8List.fromList([1, 2, 3])),
-        3,
-        onProgress: sent.add,
-      );
-      expect(seen!.url.toString(), 'https://chit.example/api/chit/notes/$note/attachments');
-      expect(seen!.headers['Authorization'], 'tok');
-      expect(seen!.headers['X-Chit-Device'], 'desk');
-      expect(body, contains('name="id"\r\n\r\n$photo'));
-      expect(body, contains('name="file"; filename="photo.jpg"'));
-      expect(sent.last, 3);
+      final r = await api.upload(note, photo, 'clip.mp4', _bodyOf(file), onProgress: sent.add);
+      expect(server.started.single, {'id': photo, 'name': 'clip.mp4', 'size': size});
+      expect(server.offsets, [0, ChitApi.uploadPiece, ChitApi.uploadPiece * 2]);
+      expect(server.headers.first['Authorization'], 'tok');
+      expect(server.headers.first['X-Chit-Device'], 'desk');
+      expect(server.received.toBytes(), file);
+      expect(sent.last, size);
+      for (var i = 1; i < sent.length; i++) {
+        expect(sent[i], greaterThanOrEqualTo(sent[i - 1]));
+      }
       expect(r.seq, 7);
       expect(r.attachment['file'], 'photo_abc.jpg');
+    });
+
+    test('a piece cut off carries on from where the server got to', () async {
+      final size = ChitApi.uploadPiece * 2;
+      final file = Uint8List.fromList(List.generate(size, (i) => (i * 3) & 0xff));
+      final server = _FakeUploads(size)..cutAfter = 1000; // the second piece gets 1000 bytes in
+      final api = ChitApi(server: 'https://chit.example', token: 't', client: server.client);
+      final r = await api.upload(note, photo, 'clip.mp4', _bodyOf(file), retryDelay: Duration.zero);
+      expect(server.started, hasLength(2));
+      expect(server.offsets, [0, ChitApi.uploadPiece, ChitApi.uploadPiece + 1000]);
+      expect(server.received.toBytes(), file);
+      expect(r.seq, 7);
     });
 
     test('a refused upload is an ApiError with the server reason', () async {
@@ -190,7 +192,7 @@ void main() {
       );
       final api = ChitApi(server: 'https://chit.example', token: 't', client: client);
       await expectLater(
-        api.upload(note, photo, 'big.mov', const Stream.empty(), 0),
+        api.upload(note, photo, 'big.mov', _bodyOf(Uint8List(3))),
         throwsA(
           isA<ApiError>().having((e) => e.status, 'status', 413).having((e) => e.message, 'message', contains('250')),
         ),
@@ -219,13 +221,7 @@ void main() {
       final api = ChitApi(server: server!, token: Platform.environment['CHIT_TEST_TOKEN']!, device: 'test');
       final bytes = Uint8List.fromList(List.generate(40 << 20, (i) => i & 0xff)); // past 32 MB
       final id = 'upl${DateTime.now().millisecondsSinceEpoch}'.padRight(15, '0').substring(0, 15);
-      final r = await api.upload(
-        Platform.environment['CHIT_TEST_NOTE']!,
-        id,
-        'big.bin',
-        Stream.value(bytes),
-        bytes.length,
-      );
+      final r = await api.upload(Platform.environment['CHIT_TEST_NOTE']!, id, 'big.bin', _bodyOf(bytes));
       expect(r.attachment['size'], bytes.length);
       final a = Attachment(r.attachment);
       final back = await (await api.download(api.fileUrl(a, await api.fileToken())))
@@ -234,4 +230,42 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+}
+
+UploadBody _bodyOf(Uint8List b) =>
+    UploadBody((start, end) => Stream.value(Uint8List.sublistView(b, start, end)), b.length);
+
+/// The server's side of a chunked upload, in memory. With [cutAfter] set,
+/// the second piece is cut off that many bytes in, once.
+final class _FakeUploads {
+  _FakeUploads(this.size);
+  final int size;
+  int? cutAfter;
+  final started = <Json>[];
+  final offsets = <int>[];
+  final headers = <Map<String, String>>[];
+  final received = BytesBuilder();
+  var _pieces = 0;
+
+  late final client = MockClient.streaming((req, stream) async {
+    http.StreamedResponse answer(int status, Object body) =>
+        http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(body))), status);
+    final body = await stream.toBytes();
+    if (req.method == 'POST') {
+      started.add(jsonDecode(utf8.decode(body)) as Json);
+      return answer(200, {'offset': received.length});
+    }
+    headers.add(req.headers);
+    final offset = int.parse(req.headers['Upload-Offset']!);
+    offsets.add(offset);
+    if (offset != received.length) return answer(409, {'offset': received.length});
+    if (++_pieces == 2 && cutAfter != null) {
+      received.add(body.sublist(0, cutAfter));
+      cutAfter = null;
+      throw http.ClientException('the network went away', req.url);
+    }
+    received.add(body);
+    if (received.length < size) return answer(200, {'offset': received.length});
+    return answer(200, {'offset': size, 'seq': 7, 'attachment': landed(photo)});
+  });
 }
