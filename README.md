@@ -20,6 +20,11 @@ change feed. A Wear OS app is not built.
 
 - Text notes and checklists, with colors, pins, labels, archive and trash
 - Attachments up to 250 MB, with image thumbnails, visible only to people on the note
+- Drawings with a pen, marker and highlighter, an eraser and lasso select, that stay
+  editable after saving; any photo can be marked up the same way
+- Link previews: a linked page's picture and title, and YouTube thumbnails
+- Home-screen shortcuts on Android (new note, list, drawing, voice memo) and notes pinned
+  to the home screen; the same four in the installed web app
 - Sharing per note with other accounts on the server, as editor or viewer
 - Offline-first: every device keeps a replica and merges by field
 - Reminders scheduled on each device, with no push service in the middle

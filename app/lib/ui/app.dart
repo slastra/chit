@@ -16,6 +16,7 @@ import 'feedback.dart';
 import 'phone_notifications.dart';
 import 'share_in.dart';
 import 'home_page.dart';
+import 'home_shortcuts.dart';
 import 'layout.dart';
 import 'invite_page.dart';
 import 'launch_screen.dart';
@@ -143,6 +144,7 @@ class _ChitAppState extends ConsumerState<ChitApp> {
   late final AppLifecycleListener _lifecycle;
   late final _inbox = ShareInbox(_received);
   late final _notifications = PhoneNotifications(ref, open: (note) => _open('/note/$note'));
+  late final _pinned = PinnedNotes(ref);
 
   /// Shares that came in before there was anyone signed in to keep them.
   final _held = <Shared>[];
@@ -188,12 +190,14 @@ class _ChitAppState extends ConsumerState<ChitApp> {
     _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(systemSchemeProvider));
     _inbox.start();
     unawaited(_notifications.start());
+    _pinned.start();
   }
 
   @override
   void dispose() {
     _inbox.stop();
     _notifications.stop();
+    _pinned.stop();
     _lifecycle.dispose();
     _release();
     super.dispose();

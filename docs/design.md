@@ -237,6 +237,32 @@ carries its own body limit to match, past PocketBase's default 32 MB.
 - **Remove:** an op setting `deleted` on the attachment (owner and editors). Nothing else
   on an attachment is writable through ops, and ops cannot create one.
 - A new member's share snapshot includes the note's attachments.
+- Drawings are attachments too: see Drawings below.
+
+## Drawings
+
+A drawing is an ordinary attachment: a PNG named `Drawing, <date>.png`, so every client that
+shows pictures shows it, the CLI and the shell included, and the server, sync and thumbnails
+need nothing new. What makes it editable rides inside the PNG, in two private ancillary chunks
+(safe to copy, so other readers skip them):
+
+- `chDw`: the strokes, zlib-compressed JSON. `{v, width, height, paper, strokes: [{id,
+  brush, color, size, pressure?, points: [x, y, (p), ...]}]}`. Coordinates are in page units
+  (a page is 1000 wide, whatever the screen), to a tenth; `p` is a stylus's pressure, 0 to 1,
+  present only when the stroke had one. `brush` is `pen`, `marker` or `highlighter`; `paper`
+  is `plain`, `dots`, `lines` or `grid`.
+- `chBg`: for a marked-up photo, the photo's own bytes, so a later edit still moves or erases
+  the marks over an untouched picture.
+
+Thumbnails are re-encoded and lose the chunks, so the editor always opens the original file. A
+PNG without `chDw` (any other picture) opens as the page to draw over, and saving it makes a
+new drawing beside it.
+
+Attachments are never changed in place, so **an edit replaces**: the new version uploads as a
+new attachment whose queued upload names the one it `replaces`. The old one is hidden on this
+device meanwhile and deleted (an ordinary `deleted` op) only once the new one lands, so other
+devices never see the note without its drawing. A refused upload leaves the old one as it was.
+Two people editing the same drawing at once end up with two drawings, and nothing is lost.
 
 ## Link previews
 

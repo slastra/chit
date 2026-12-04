@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the app icon's chocolate and caramel, for the home-screen shortcuts -->
+    <color name="shortcut_background">#FF2A1710</color>
+    <color name="shortcut_glyph">#FFE8A874</color>
+</resources>

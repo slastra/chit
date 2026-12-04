@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- the app icon's long-press menu: each opens /new/<kind>, which the board
+     starts (lib/ui/create.dart requestedNote) -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_note"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_note"
+        android:shortcutShortLabel="@string/shortcut_note_short"
+        android:shortcutLongLabel="@string/shortcut_note_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="chit://app/new/note"
+            android:targetPackage="us.lastra.chit"
+            android:targetClass="us.lastra.chit.MainActivity"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_list"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_list"
+        android:shortcutShortLabel="@string/shortcut_list_short"
+        android:shortcutLongLabel="@string/shortcut_list_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="chit://app/new/list"
+            android:targetPackage="us.lastra.chit"
+            android:targetClass="us.lastra.chit.MainActivity"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_drawing"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_drawing"
+        android:shortcutShortLabel="@string/shortcut_drawing_short"
+        android:shortcutLongLabel="@string/shortcut_drawing_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="chit://app/new/drawing"
+            android:targetPackage="us.lastra.chit"
+            android:targetClass="us.lastra.chit.MainActivity"/>
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_memo"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_memo"
+        android:shortcutShortLabel="@string/shortcut_memo_short"
+        android:shortcutLongLabel="@string/shortcut_memo_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="chit://app/new/memo"
+            android:targetPackage="us.lastra.chit"
+            android:targetClass="us.lastra.chit.MainActivity"/>
+    </shortcut>
+</shortcuts>

@@ -42,6 +42,25 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "chit/shortcuts").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "canPin" -> result.success(NoteShortcuts.canPin(this))
+                "pin" -> result.success(NoteShortcuts.pin(this, NoteShortcuts.Spec.of(call.arguments)))
+                "pinned" -> result.success(NoteShortcuts.pinned(this))
+                "update" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val specs = (call.arguments as List<Any?>).map { NoteShortcuts.Spec.of(it) }
+                    NoteShortcuts.update(this, specs)
+                    result.success(null)
+                }
+                "disable" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    NoteShortcuts.disable(this, call.arguments as List<String>, getString(R.string.shortcut_gone))
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         // Dart pulls shares when it is ready (a cold start would otherwise
         // race it); a ping says there is something to take.
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "chit/share").apply {

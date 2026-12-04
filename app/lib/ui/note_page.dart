@@ -25,6 +25,7 @@ import 'media_player.dart' show InlineVideo;
 import 'check_motion.dart';
 import '../notifications.dart';
 import 'create.dart' show newNoteDefaults;
+import 'home_shortcuts.dart';
 import 'labels_ui.dart';
 import 'layout.dart';
 import 'reminder_picker.dart';
@@ -723,6 +724,13 @@ class _NotePageState extends ConsumerState<NotePage> {
                             icon: Icons.label_outline,
                             label: labels.isEmpty ? 'Add label' : 'Change labels',
                             onPressed: _labelNote,
+                          ),
+                        // a shortcut on Android's home screen that opens it
+                        if (!trashed && note != null && (ref.watch(canPinNotesProvider).value ?? false))
+                          SegmentedMenuItem(
+                            icon: Icons.add_to_home_screen_outlined,
+                            label: 'Add to home screen',
+                            onPressed: () => unawaited(pinNote(lib, note)),
                           ),
                       ],
                       [

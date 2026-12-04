@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- home-screen shortcuts: short labels under 10 characters, long ones under 25 -->
+    <string name="shortcut_note_short">Note</string>
+    <string name="shortcut_note_long">New note</string>
+    <string name="shortcut_list_short">List</string>
+    <string name="shortcut_list_long">New list</string>
+    <string name="shortcut_drawing_short">Drawing</string>
+    <string name="shortcut_drawing_long">New drawing</string>
+    <string name="shortcut_memo_short">Voice memo</string>
+    <string name="shortcut_memo_long">New voice memo</string>
+    <string name="shortcut_gone">That note is gone</string>
+</resources>

@@ -35,6 +35,12 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- the icon's long-press menu (New note, list, drawing, voice
+                 memo): each opens chit://app/new/<kind> -->
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+            <!-- a shortcut's chit://app/<path> reaches the app's router as
+                 <path>, at launch and while it runs -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="true"/>
             <!-- sharing into chit from other apps: text and links, photos,
                  video, audio, PDFs, any file; one or several -->
             <intent-filter>

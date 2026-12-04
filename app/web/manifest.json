@@ -31,5 +31,27 @@
             "type": "image/png",
             "purpose": "maskable"
         }
+    ],
+    "shortcuts": [
+        {
+            "name": "New note",
+            "short_name": "Note",
+            "url": "/new/note"
+        },
+        {
+            "name": "New list",
+            "short_name": "List",
+            "url": "/new/list"
+        },
+        {
+            "name": "New drawing",
+            "short_name": "Drawing",
+            "url": "/new/drawing"
+        },
+        {
+            "name": "New voice memo",
+            "short_name": "Voice memo",
+            "url": "/new/memo"
+        }
     ]
 }
