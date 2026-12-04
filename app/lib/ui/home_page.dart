@@ -47,7 +47,21 @@ class HomePage extends ConsumerStatefulWidget {
   ConsumerState<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
+class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTickerProviderStateMixin {
+  /// How far the search bar and chips have slid away with the scroll: 0
+  /// shown, 1 gone. It follows the scroll while it moves and settles to
+  /// one or the other once it stops.
+  late final _headerHide = AnimationController(vsync: this);
+
+  /// Whether notes are under the header (the board is scrolled at all).
+  bool _scrolledUnder = false;
+
+  /// Which way the board last moved: down (the header going) is positive.
+  double _lastScroll = 0;
+
+  /// The header's height: the search bar's 72dp, and the chips' 48.
+  double _headerHeight = 72 + 48;
+
   @override
   Shelf _shelf = Shelf.notes;
 
@@ -121,6 +135,61 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
     HardwareKeyboard.instance.addHandler(_onKey);
     requestedNote.addListener(_startRequested);
     WidgetsBinding.instance.addPostFrameCallback((_) => _startRequested());
+    // searching brings the header back, wherever the board is
+    _searchFocus.addListener(() {
+      if (_searchFocus.hasFocus) _revealHeader();
+    });
+  }
+
+  /// Brings the search bar and chips back into view.
+  void _revealHeader() {
+    if (_headerHide.value == 0) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _headerHide.value = 0;
+    } else {
+      _headerHide.animateTo(0, duration: Durations.medium2, curve: Easing.emphasizedDecelerate);
+    }
+  }
+
+  /// The board scrolled: the header follows it, one for one, never further
+  /// out than the board has scrolled (so at the top it rests in place),
+  /// and settles once the scroll ends. It never animates against a finger.
+  bool _onBoardScroll(ScrollNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final px = n.metrics.pixels;
+    final under = px > 0.5;
+    if (under != _scrolledUnder) setState(() => _scrolledUnder = under);
+    final h = _headerHeight;
+    final most = (px / h).clamp(0.0, 1.0);
+    if (n is ScrollUpdateNotification) {
+      final d = n.scrollDelta ?? 0;
+      if (d != 0) _lastScroll = d;
+      _headerHide.stop();
+      _headerHide.value = (_headerHide.value + d / h).clamp(0.0, most);
+    } else if (n is ScrollEndNotification) {
+      final t = _headerHide.value;
+      if (t > 0 && t < most) {
+        // the way the board was going: a nudge back up (a wheel's notch,
+        // say) brings it all the way back, and one down sends it off
+        // (never past what the board allows)
+        final target = _lastScroll < 0 ? 0.0 : most;
+        if (MediaQuery.disableAnimationsOf(context)) {
+          _headerHide.value = target;
+        } else {
+          _headerHide.animateTo(target, duration: Durations.medium2, curve: Easing.emphasizedDecelerate);
+        }
+      }
+    }
+    return false;
+  }
+
+  /// The board changed size (a filter, a shelf with fewer notes): a board
+  /// that no longer scrolls far enough to hide the header shows it.
+  bool _onBoardMetrics(ScrollMetricsNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final most = (n.metrics.pixels / _headerHeight).clamp(0.0, 1.0);
+    if (_headerHide.value > most) _headerHide.value = most;
+    return false;
   }
 
   /// A note asked for by a shortcut: started once the board is showing.
@@ -232,6 +301,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     requestedNote.removeListener(_startRequested);
+    _headerHide.dispose();
     _search.dispose();
     _searchFocus.dispose();
     _heldTimer?.cancel();
@@ -363,6 +433,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
       _query = '';
       _filters.clear();
     });
+    _revealHeader();
     // a note made from here starts with this shelf's label or reminder
     newNoteDefaults.value = (label: _label, remind: s == Shelf.reminders);
   }
@@ -557,74 +628,84 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
       child: board,
     );
 
+    final headerHeight = _headerHeight = 72.0 + (_shelf == Shelf.trash ? 0 : 48);
+    final header = _BoardHeader(
+      hide: _headerHide,
+      height: headerHeight,
+      under: _scrolledUnder,
+      search: SizedBox(
+        height: 72,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: margin),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: SearchBar(
+                controller: _search,
+                focusNode: _searchFocus,
+                hintText: switch (_shelf) {
+                  Shelf.notes => 'Search your notes',
+                  Shelf.labeled => 'Search ${lib.labels.where((l) => l.id == _label).firstOrNull?.name ?? 'label'}',
+                  _ => 'Search ${_shelf.label.toLowerCase()}',
+                },
+                elevation: const WidgetStatePropertyAll(0),
+                // compact windows have no navigation to open: Reminders and
+                // the labels are chips below, Archive and Trash are in the
+                // account menu, and from those two this leads back to Notes
+                leading: compact && (_shelf == Shelf.archive || _shelf == Shelf.trash)
+                    ? IconButton(
+                        icon: const Icon(Icons.arrow_back),
+                        tooltip: 'Back to notes',
+                        onPressed: () => _pick(Shelf.notes),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Icon(Icons.search, color: theme.colorScheme.onSurface),
+                      ),
+                trailing: [
+                  if (_query.isNotEmpty)
+                    IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close), onPressed: _clearSearch),
+                  const _SyncMark(),
+                  _Account(shelf: _shelf, onPick: compact ? _pick : null),
+                ],
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
+          ),
+        ),
+      ),
+      // filter chips ride with the search bar: kinds of note, then the
+      // labels, one tap each (none in the trash)
+      chips: _shelf == Shelf.trash
+          ? null
+          : SizedBox(
+              height: 48,
+              child: _FilterChips(
+                margin: margin,
+                filters: _filters,
+                onFilter: (f, on) {
+                  tick();
+                  setState(() => on ? _filters.add(f) : _filters.remove(f));
+                  _revealHeader();
+                },
+                // Reminders and the labels are shelves of their own,
+                // reached from Notes (and from each other)
+                // (beside the expanded rail, which lists them, only the
+                // kinds: the rest would say the same thing twice)
+                reminders: _shelf == Shelf.archive || expandedRail ? null : _shelf == Shelf.reminders,
+                onReminders: (on) => _pick(on ? Shelf.reminders : Shelf.notes),
+                labels: _shelf == Shelf.archive || expandedRail ? const [] : lib.labels,
+                label: _shelf == Shelf.labeled ? _label : null,
+                onLabel: (id, on) => on ? _pick(Shelf.labeled, id) : _pick(Shelf.notes),
+              ),
+            ),
+    );
+
     final content = CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        SliverAppBar(
-          floating: true,
-          snap: true,
-          toolbarHeight: 72,
-          titleSpacing: margin,
-          automaticallyImplyLeading: false,
-          centerTitle: true,
-          title: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
-            child: SearchBar(
-              controller: _search,
-              focusNode: _searchFocus,
-              hintText: switch (_shelf) {
-                Shelf.notes => 'Search your notes',
-                Shelf.labeled => 'Search ${lib.labels.where((l) => l.id == _label).firstOrNull?.name ?? 'label'}',
-                _ => 'Search ${_shelf.label.toLowerCase()}',
-              },
-              elevation: const WidgetStatePropertyAll(0),
-              // compact windows have no navigation to open: Reminders and
-              // the labels are chips below, Archive and Trash are in the
-              // account menu, and from those two this leads back to Notes
-              leading: compact && (_shelf == Shelf.archive || _shelf == Shelf.trash)
-                  ? IconButton(
-                      icon: const Icon(Icons.arrow_back),
-                      tooltip: 'Back to notes',
-                      onPressed: () => _pick(Shelf.notes),
-                    )
-                  : Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Icon(Icons.search, color: theme.colorScheme.onSurface),
-                    ),
-              trailing: [
-                if (_query.isNotEmpty)
-                  IconButton(tooltip: 'Clear search', icon: const Icon(Icons.close), onPressed: _clearSearch),
-                const _SyncMark(),
-                _Account(shelf: _shelf, onPick: compact ? _pick : null),
-              ],
-              onChanged: (v) => setState(() => _query = v),
-            ),
-          ),
-          // filter chips ride with the search bar: kinds of note, then the
-          // labels, one tap each (none in the trash)
-          bottom: _shelf == Shelf.trash
-              ? null
-              : PreferredSize(
-                  preferredSize: const Size.fromHeight(48),
-                  child: _FilterChips(
-                    margin: margin,
-                    filters: _filters,
-                    onFilter: (f, on) {
-                      tick();
-                      setState(() => on ? _filters.add(f) : _filters.remove(f));
-                    },
-                    // Reminders and the labels are shelves of their own,
-                    // reached from Notes (and from each other)
-                    // (beside the expanded rail, which lists them, only the
-                    // kinds: the rest would say the same thing twice)
-                    reminders: _shelf == Shelf.archive || expandedRail ? null : _shelf == Shelf.reminders,
-                    onReminders: (on) => _pick(on ? Shelf.reminders : Shelf.notes),
-                    labels: _shelf == Shelf.archive || expandedRail ? const [] : lib.labels,
-                    label: _shelf == Shelf.labeled ? _label : null,
-                    onLabel: (id, on) => on ? _pick(Shelf.labeled, id) : _pick(Shelf.notes),
-                  ),
-                ),
-        ),
+        // room for the header, which floats over the board
+        SliverToBoxAdapter(child: SizedBox(height: headerHeight)),
         // Archive and Trash say where you are (on a phone the search bar's
         // hint is the only other sign, gone once you type); Trash can be
         // emptied in one go
@@ -736,7 +817,18 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
                   ];
                   if (context.mounted) await newNoteWithFiles(context, picked);
                 },
-                child: PullToRefresh(onRefresh: _refresh, child: content),
+                child: PullToRefresh(
+                  onRefresh: _refresh,
+                  child: Stack(
+                    children: [
+                      NotificationListener<ScrollMetricsNotification>(
+                        onNotification: _onBoardMetrics,
+                        child: NotificationListener<ScrollNotification>(onNotification: _onBoardScroll, child: content),
+                      ),
+                      Positioned(top: 0, left: 0, right: 0, child: header),
+                    ],
+                  ),
+                ),
               ),
             ),
             // the detail pane's room (the pane itself slides in on its route;

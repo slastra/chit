@@ -220,3 +220,70 @@ class _SyncMark extends ConsumerWidget {
     );
   }
 }
+
+/// The board's header: the search bar and the filter chips, floating over
+/// the notes. It slides away as one piece with the scroll (never clipped
+/// or squeezed), fading only near the end of its way out, and comes back
+/// as soon as the board scrolls back; [hide] is how far it has gone, 0 to
+/// 1. Behind it, while notes are under it, a backdrop of the board's own
+/// color whose foot fades into them, eased in and out rather than a slab
+/// that appears.
+class _BoardHeader extends StatelessWidget {
+  const _BoardHeader({required this.hide, required this.height, required this.under, required this.search, this.chips});
+  final Animation<double> hide;
+  final double height;
+  final bool under;
+  final Widget search;
+  final Widget? chips;
+
+  /// How far below the header its backdrop fades out.
+  static const _fade = 16.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final surface = Theme.of(context).colorScheme.surface;
+    final body = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: height + _fade,
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              opacity: under ? 1 : 0,
+              duration: Durations.medium1,
+              curve: Easing.standard,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [surface, surface, surface.withValues(alpha: 0)],
+                    stops: [0, height / (height + _fade), 1],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Column(mainAxisSize: MainAxisSize.min, children: [search, ?chips]),
+      ],
+    );
+    return AnimatedBuilder(
+      animation: hide,
+      child: body,
+      builder: (context, child) {
+        final t = hide.value;
+        return IgnorePointer(
+          ignoring: t > 0.5,
+          child: Transform.translate(
+            offset: Offset(0, -t * height),
+            child: Opacity(opacity: ((1 - t) / 0.35).clamp(0.0, 1.0), child: child),
+          ),
+        );
+      },
+    );
+  }
+}
