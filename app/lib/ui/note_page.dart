@@ -786,7 +786,7 @@ class _NotePageState extends ConsumerState<NotePage> {
                             if (images.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
-                                child: NoteImages(images: images),
+                                child: NoteImages(images: images, editable: editable),
                               ),
                             // then videos, each at its own shape, in place
                             // (removed from the viewer, like pictures)
@@ -794,7 +794,10 @@ class _NotePageState extends ConsumerState<NotePage> {
                               Padding(
                                 key: ValueKey(v.id),
                                 padding: const EdgeInsets.only(bottom: 8),
-                                child: ClipRRect(borderRadius: cardRadius(context), child: InlineVideo(v, place: 'note')),
+                                child: ClipRRect(
+                                  borderRadius: cardRadius(context),
+                                  child: InlineVideo(v, place: 'note'),
+                                ),
                               ),
                             TextField(
                               contentInsertionConfiguration: _insertion,

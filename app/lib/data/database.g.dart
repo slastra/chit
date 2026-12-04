@@ -698,8 +698,17 @@ class $UploadsTable extends Uploads with TableInfo<$UploadsTable, Upload> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _replacesMeta = const VerificationMeta('replaces');
   @override
-  List<GeneratedColumn> get $columns => [id, note, name, type, size, path, bytes, created];
+  late final GeneratedColumn<String> replaces = GeneratedColumn<String>(
+    'replaces',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, note, name, type, size, path, bytes, created, replaces];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -745,6 +754,9 @@ class $UploadsTable extends Uploads with TableInfo<$UploadsTable, Upload> {
     } else if (isInserting) {
       context.missing(_createdMeta);
     }
+    if (data.containsKey('replaces')) {
+      context.handle(_replacesMeta, replaces.isAcceptableOrUnknown(data['replaces']!, _replacesMeta));
+    }
     return context;
   }
 
@@ -762,6 +774,7 @@ class $UploadsTable extends Uploads with TableInfo<$UploadsTable, Upload> {
       path: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}path']),
       bytes: attachedDatabase.typeMapping.read(DriftSqlType.blob, data['${effectivePrefix}bytes']),
       created: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}created'])!,
+      replaces: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}replaces']),
     );
   }
 
@@ -780,6 +793,10 @@ class Upload extends DataClass implements Insertable<Upload> {
   final String? path;
   final Uint8List? bytes;
   final String created;
+
+  /// The attachment this file takes the place of once it lands (an edited
+  /// drawing): deleted then, not before.
+  final String? replaces;
   const Upload({
     required this.id,
     required this.note,
@@ -789,6 +806,7 @@ class Upload extends DataClass implements Insertable<Upload> {
     this.path,
     this.bytes,
     required this.created,
+    this.replaces,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -805,6 +823,9 @@ class Upload extends DataClass implements Insertable<Upload> {
       map['bytes'] = Variable<Uint8List>(bytes);
     }
     map['created'] = Variable<String>(created);
+    if (!nullToAbsent || replaces != null) {
+      map['replaces'] = Variable<String>(replaces);
+    }
     return map;
   }
 
@@ -818,6 +839,7 @@ class Upload extends DataClass implements Insertable<Upload> {
       path: path == null && nullToAbsent ? const Value.absent() : Value(path),
       bytes: bytes == null && nullToAbsent ? const Value.absent() : Value(bytes),
       created: Value(created),
+      replaces: replaces == null && nullToAbsent ? const Value.absent() : Value(replaces),
     );
   }
 
@@ -832,6 +854,7 @@ class Upload extends DataClass implements Insertable<Upload> {
       path: serializer.fromJson<String?>(json['path']),
       bytes: serializer.fromJson<Uint8List?>(json['bytes']),
       created: serializer.fromJson<String>(json['created']),
+      replaces: serializer.fromJson<String?>(json['replaces']),
     );
   }
   @override
@@ -846,6 +869,7 @@ class Upload extends DataClass implements Insertable<Upload> {
       'path': serializer.toJson<String?>(path),
       'bytes': serializer.toJson<Uint8List?>(bytes),
       'created': serializer.toJson<String>(created),
+      'replaces': serializer.toJson<String?>(replaces),
     };
   }
 
@@ -858,6 +882,7 @@ class Upload extends DataClass implements Insertable<Upload> {
     Value<String?> path = const Value.absent(),
     Value<Uint8List?> bytes = const Value.absent(),
     String? created,
+    Value<String?> replaces = const Value.absent(),
   }) => Upload(
     id: id ?? this.id,
     note: note ?? this.note,
@@ -867,6 +892,7 @@ class Upload extends DataClass implements Insertable<Upload> {
     path: path.present ? path.value : this.path,
     bytes: bytes.present ? bytes.value : this.bytes,
     created: created ?? this.created,
+    replaces: replaces.present ? replaces.value : this.replaces,
   );
   Upload copyWithCompanion(UploadsCompanion data) {
     return Upload(
@@ -878,6 +904,7 @@ class Upload extends DataClass implements Insertable<Upload> {
       path: data.path.present ? data.path.value : this.path,
       bytes: data.bytes.present ? data.bytes.value : this.bytes,
       created: data.created.present ? data.created.value : this.created,
+      replaces: data.replaces.present ? data.replaces.value : this.replaces,
     );
   }
 
@@ -891,13 +918,14 @@ class Upload extends DataClass implements Insertable<Upload> {
           ..write('size: $size, ')
           ..write('path: $path, ')
           ..write('bytes: $bytes, ')
-          ..write('created: $created')
+          ..write('created: $created, ')
+          ..write('replaces: $replaces')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, note, name, type, size, path, $driftBlobEquality.hash(bytes), created);
+  int get hashCode => Object.hash(id, note, name, type, size, path, $driftBlobEquality.hash(bytes), created, replaces);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -909,7 +937,8 @@ class Upload extends DataClass implements Insertable<Upload> {
           other.size == this.size &&
           other.path == this.path &&
           $driftBlobEquality.equals(other.bytes, this.bytes) &&
-          other.created == this.created);
+          other.created == this.created &&
+          other.replaces == this.replaces);
 }
 
 class UploadsCompanion extends UpdateCompanion<Upload> {
@@ -921,6 +950,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
   final Value<String?> path;
   final Value<Uint8List?> bytes;
   final Value<String> created;
+  final Value<String?> replaces;
   final Value<int> rowid;
   const UploadsCompanion({
     this.id = const Value.absent(),
@@ -931,6 +961,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
     this.path = const Value.absent(),
     this.bytes = const Value.absent(),
     this.created = const Value.absent(),
+    this.replaces = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   UploadsCompanion.insert({
@@ -942,6 +973,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
     this.path = const Value.absent(),
     this.bytes = const Value.absent(),
     required String created,
+    this.replaces = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        note = Value(note),
@@ -958,6 +990,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
     Expression<String>? path,
     Expression<Uint8List>? bytes,
     Expression<String>? created,
+    Expression<String>? replaces,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -969,6 +1002,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
       if (path != null) 'path': path,
       if (bytes != null) 'bytes': bytes,
       if (created != null) 'created': created,
+      if (replaces != null) 'replaces': replaces,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -982,6 +1016,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
     Value<String?>? path,
     Value<Uint8List?>? bytes,
     Value<String>? created,
+    Value<String?>? replaces,
     Value<int>? rowid,
   }) {
     return UploadsCompanion(
@@ -993,6 +1028,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
       path: path ?? this.path,
       bytes: bytes ?? this.bytes,
       created: created ?? this.created,
+      replaces: replaces ?? this.replaces,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1024,6 +1060,9 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
     if (created.present) {
       map['created'] = Variable<String>(created.value);
     }
+    if (replaces.present) {
+      map['replaces'] = Variable<String>(replaces.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1041,6 +1080,7 @@ class UploadsCompanion extends UpdateCompanion<Upload> {
           ..write('path: $path, ')
           ..write('bytes: $bytes, ')
           ..write('created: $created, ')
+          ..write('replaces: $replaces, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1434,6 +1474,7 @@ typedef $$UploadsTableCreateCompanionBuilder = UploadsCompanion Function({
   Value<String?> path,
   Value<Uint8List?> bytes,
   required String created,
+  Value<String?> replaces,
   Value<int> rowid,
 });
 typedef $$UploadsTableUpdateCompanionBuilder = UploadsCompanion Function({
@@ -1445,6 +1486,7 @@ typedef $$UploadsTableUpdateCompanionBuilder = UploadsCompanion Function({
   Value<String?> path,
   Value<Uint8List?> bytes,
   Value<String> created,
+  Value<String?> replaces,
   Value<int> rowid,
 });
 
@@ -1473,6 +1515,9 @@ class $$UploadsTableFilterComposer extends Composer<_$ChitDb, $UploadsTable> {
 
   ColumnFilters<String> get created =>
       $composableBuilder(column: $table.created, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get replaces =>
+      $composableBuilder(column: $table.replaces, builder: (column) => ColumnFilters(column));
 }
 
 class $$UploadsTableOrderingComposer extends Composer<_$ChitDb, $UploadsTable> {
@@ -1505,6 +1550,9 @@ class $$UploadsTableOrderingComposer extends Composer<_$ChitDb, $UploadsTable> {
 
   ColumnOrderings<String> get created =>
       $composableBuilder(column: $table.created, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get replaces =>
+      $composableBuilder(column: $table.replaces, builder: (column) => ColumnOrderings(column));
 }
 
 class $$UploadsTableAnnotationComposer extends Composer<_$ChitDb, $UploadsTable> {
@@ -1530,6 +1578,8 @@ class $$UploadsTableAnnotationComposer extends Composer<_$ChitDb, $UploadsTable>
   GeneratedColumn<Uint8List> get bytes => $composableBuilder(column: $table.bytes, builder: (column) => column);
 
   GeneratedColumn<String> get created => $composableBuilder(column: $table.created, builder: (column) => column);
+
+  GeneratedColumn<String> get replaces => $composableBuilder(column: $table.replaces, builder: (column) => column);
 }
 
 class $$UploadsTableTableManager
@@ -1565,6 +1615,7 @@ class $$UploadsTableTableManager
                 Value<String?> path = const Value.absent(),
                 Value<Uint8List?> bytes = const Value.absent(),
                 Value<String> created = const Value.absent(),
+                Value<String?> replaces = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => UploadsCompanion(
                 id: id,
@@ -1575,6 +1626,7 @@ class $$UploadsTableTableManager
                 path: path,
                 bytes: bytes,
                 created: created,
+                replaces: replaces,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -1587,6 +1639,7 @@ class $$UploadsTableTableManager
                 Value<String?> path = const Value.absent(),
                 Value<Uint8List?> bytes = const Value.absent(),
                 required String created,
+                Value<String?> replaces = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => UploadsCompanion.insert(
                 id: id,
@@ -1597,6 +1650,7 @@ class $$UploadsTableTableManager
                 path: path,
                 bytes: bytes,
                 created: created,
+                replaces: replaces,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

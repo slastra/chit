@@ -14,6 +14,7 @@ import '../data/local_files.dart' as files;
 import '../data/media.dart';
 import '../state/providers.dart';
 import 'audio_player.dart';
+import 'drawing_actions.dart';
 import 'expressive.dart';
 import 'media_deck.dart';
 import 'attachment_image.dart';
@@ -49,9 +50,18 @@ void removeAttachment(WidgetRef ref, Attachment a) {
   showUndo('File removed', () => engine.edit([engine.op(Collections.attachments, a.id, 'deleted', false)]));
 }
 
-void openAttachment(BuildContext context, Attachment a) => a.kind == MediaKind.audio
-    ? unawaited(showAudioPlayer(context, a))
-    : unawaited(context.push('/note/${a.note}/file/${a.id}'));
+/// Opens [a]: audio in its player, a drawing in the editor (when
+/// [editable]: the person may change the note's files), anything else in
+/// the viewer.
+void openAttachment(BuildContext context, Attachment a, {bool editable = false}) {
+  if (a.kind == MediaKind.audio) {
+    unawaited(showAudioPlayer(context, a));
+  } else if (editable && a.isDrawing) {
+    unawaited(editDrawing(context, a));
+  } else {
+    unawaited(context.push('/note/${a.note}/file/${a.id}'));
+  }
+}
 
 /// A PDF's first page, small, for its row.
 class _PdfFirstPage extends ConsumerStatefulWidget {

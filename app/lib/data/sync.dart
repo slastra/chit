@@ -362,6 +362,10 @@ final class SyncEngine {
             onProgress: (sent) => _report(u.id, file.length == 0 ? 1 : sent / file.length),
           );
           await replica.finishUpload(r.attachment);
+          // an edited drawing: the one it replaces goes now it has landed
+          if (u.replaces case final old? when old.isNotEmpty) {
+            await edit([op(Collections.attachments, old, 'deleted', true)]);
+          }
           await removeCopy?.call(u);
           _uploadBackoff = _firstUploadRetry;
         } on ApiError catch (e) {

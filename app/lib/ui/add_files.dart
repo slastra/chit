@@ -15,6 +15,7 @@ import 'package:record/record.dart';
 import '../core/protocol.dart';
 import '../data/local_files.dart' as files;
 import '../data/media.dart';
+import '../drawing/editor.dart';
 import '../state/providers.dart';
 import 'note_routes.dart';
 import 'create.dart' show newNoteDefaults;
@@ -31,6 +32,7 @@ enum AddSource {
   photo('Take photo', Icons.photo_camera_outlined),
   video('Record video', Icons.videocam_outlined),
   memo('Voice memo', Icons.mic_none),
+  drawing('Drawing', Icons.draw_outlined),
   file('File', Icons.attach_file),
 
   /// Videos only: the new-note menu's Video (the Add menu's first choice
@@ -54,12 +56,8 @@ enum AddSource {
 // native builds only: the web picks through the browser's own dialog
 Future<NewFile> _fromXFile(XFile f) async => (name: f.name, size: await f.length(), path: f.path, bytes: null);
 
-Future<NewFile> _fromPicked(PlatformFile f) async => (
-  name: f.name,
-  size: await f.length() ?? 0,
-  path: f.path,
-  bytes: f.path == null ? await f.readAsBytes() : null,
-);
+Future<NewFile> _fromPicked(PlatformFile f) async =>
+    (name: f.name, size: await f.length() ?? 0, path: f.path, bytes: f.path == null ? await f.readAsBytes() : null);
 
 /// The browser's file dialog: each file an object URL, read only when it is
 /// kept (straight into IndexedDB, never whole into memory).
@@ -78,8 +76,8 @@ Future<List<NewFile>> pickFrom(BuildContext context, AddSource source) async {
         return _browserFiles('video/*');
       case AddSource.file:
         return _browserFiles('');
-      case AddSource.photo || AddSource.video || AddSource.memo:
-        break; // the memo records in the page; the camera is Android's
+      case AddSource.photo || AddSource.video || AddSource.memo || AddSource.drawing:
+        break; // the memo and drawing are made in the app; the camera is Android's
     }
   }
   switch (source) {
@@ -98,6 +96,9 @@ Future<List<NewFile>> pickFrom(BuildContext context, AddSource source) async {
     case AddSource.memo:
       final memo = await _recordVoiceMemo(context);
       return memo == null ? const [] : [memo];
+    case AddSource.drawing:
+      final drawn = await openDrawing(context);
+      return drawn == null ? const [] : [drawn];
     case AddSource.file:
       return Future.wait((await FilePicker.pickFiles()).map(_fromPicked));
   }

@@ -17,12 +17,20 @@ enum NewKind {
   image('Image', Icons.image_outlined),
   video('Video', Icons.videocam_outlined),
   memo('Voice memo', Icons.mic_none),
+  drawing('Drawing', Icons.draw_outlined),
   link('Link', Icons.link);
 
   const NewKind(this.label, this.icon);
   final String label;
   final IconData icon;
 }
+
+/// A new note asked for from outside the board (a home-screen shortcut,
+/// or a `/new/<kind>` link): the board starts it once it is up.
+final requestedNote = ValueNotifier<NewKind?>(null);
+
+/// The kind a `/new/<kind>` link names ("memo" is the voice memo).
+NewKind? newKindNamed(String name) => NewKind.values.where((k) => k.name == name).firstOrNull;
 
 /// Starts a new note of [kind].
 Future<void> startNote(BuildContext context, NewKind kind) async {
@@ -44,6 +52,9 @@ Future<void> startNote(BuildContext context, NewKind kind) async {
       if (context.mounted) await newNoteWithFiles(context, picked);
     case NewKind.memo:
       final picked = await pickFrom(context, AddSource.memo);
+      if (context.mounted) await newNoteWithFiles(context, picked);
+    case NewKind.drawing:
+      final picked = await pickFrom(context, AddSource.drawing);
       if (context.mounted) await newNoteWithFiles(context, picked);
   }
 }

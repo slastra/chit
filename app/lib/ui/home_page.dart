@@ -119,6 +119,18 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
     // a drag does not survive the app going away
     _lifecycle = AppLifecycleListener(onHide: _drag.cancel, onPause: _drag.cancel);
     HardwareKeyboard.instance.addHandler(_onKey);
+    requestedNote.addListener(_startRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startRequested());
+  }
+
+  /// A note asked for by a shortcut: started once the board is showing.
+  void _startRequested() {
+    final kind = requestedNote.value;
+    if (kind == null || !mounted) return;
+    requestedNote.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(startNote(context, kind));
+    });
   }
 
   /// The note open above the board: on expanded windows it is in the detail
@@ -219,6 +231,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    requestedNote.removeListener(_startRequested);
     _search.dispose();
     _searchFocus.dispose();
     _heldTimer?.cancel();
@@ -446,9 +459,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions {
     // the rail holds the new-note button from medium width up; on a phone
     // it floats
     final showFab =
-        compact &&
-        selected.isEmpty &&
-        (_shelf == Shelf.notes || _shelf == Shelf.reminders || _shelf == Shelf.labeled);
+        compact && selected.isEmpty && (_shelf == Shelf.notes || _shelf == Shelf.reminders || _shelf == Shelf.labeled);
     // snackbars float above the FAB (56dp and its 16dp margin), or the
     // selection toolbar that takes its place (64dp)
     snackbarClearance = selected.isNotEmpty ? 64 + 16 : (showFab ? 56 + 16 : 0);

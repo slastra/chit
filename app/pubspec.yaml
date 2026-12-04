@@ -7,6 +7,7 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  archive: ^4.7.1
   desktop_drop: ^0.8.4
   drift: ^2.35.4
   drift_flutter: ^0.3.1
@@ -30,6 +31,7 @@ dependencies:
   media_kit_video: ^2.0.1
   path_provider: ^2.1.6
   pdfrx: ^3.1.0
+  perfect_freehand: ^2.5.2+1
   record: ^7.2.0
   sqlite3: ^3.9.2
   timezone: ^0.11.2

@@ -205,6 +205,7 @@ final class Replica {
     'created': u.created,
     'pending': true,
     'local': u.path ?? '',
+    if (u.replaces case final r? when r.isNotEmpty) 'replaces': r,
     'clocks': <String, String>{},
   };
 
@@ -218,6 +219,7 @@ final class Replica {
     required int size,
     String? path,
     Uint8List? bytes,
+    String? replaces,
   }) => db.transaction(() async {
     final row = UploadsCompanion.insert(
       id: id,
@@ -228,6 +230,7 @@ final class Replica {
       path: Value(path),
       bytes: Value(bytes),
       created: _stamp(),
+      replaces: Value(replaces),
     );
     await db.into(db.uploads).insert(row);
     final u = await (db.select(db.uploads)..where((r) => r.id.equals(id))).getSingle();
@@ -415,6 +418,13 @@ final class Library {
       list.sort((a, b) => a.order.compareTo(b.order));
     }
     for (final list in attachments.values) {
+      // a file on its way that replaces another (an edited drawing) hides
+      // it until it lands and the old one is deleted
+      final replaced = {
+        for (final a in list)
+          if (a.pending && a.replaces.isNotEmpty) a.replaces,
+      };
+      if (replaced.isNotEmpty) list.removeWhere((a) => replaced.contains(a.id));
       list.sort((a, b) => a.created.compareTo(b.created));
     }
     labels.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));

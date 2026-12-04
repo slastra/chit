@@ -232,6 +232,13 @@ final class Attachment {
   late final MediaKind kind = MediaKind.of(type, name);
   bool get isImage => kind == MediaKind.image;
 
+  /// A drawing made here: it opens in the editor rather than the viewer.
+  bool get isDrawing => name.startsWith('$drawingName, ') && name.toLowerCase().endsWith('.png') && isImage;
+
+  /// On a file waiting to upload: the attachment it replaces once it
+  /// lands (an edited drawing), hidden meanwhile.
+  String get replaces => json['replaces'] as String? ?? '';
+
   /// A file on its way, in words: waiting, or how far it has got.
   static String uploadStatus(double? progress) =>
       progress == null ? 'Waiting to upload' : 'Uploading ${(progress * 100).round()}%';
@@ -270,6 +277,10 @@ final class LinkPreview {
 /// What a recorded voice memo's name starts with; a file named so gets the
 /// microphone mark rather than a note's.
 const voiceMemoName = 'Voice memo';
+
+/// What a drawing's name starts with: a PNG named so opens in the drawing
+/// editor, its strokes inside it (see drawing/drawing_file.dart).
+const drawingName = 'Drawing';
 
 /// How a file is shown. By MIME type, falling back to the name's extension
 /// (the server sniffs types, and a sniff can come back as octet-stream).

@@ -194,8 +194,12 @@ Widget pictureHero(Attachment a, {required Widget child}) => Hero(
 /// A note's images: one whole, at its own shape; several as Material's
 /// multi-browse carousel. Each opens the viewer.
 class NoteImages extends StatelessWidget {
-  const NoteImages({super.key, required this.images});
+  const NoteImages({super.key, required this.images, this.editable = false});
   final List<Attachment> images;
+
+  /// Whether the person may change the note's files: a drawing then opens
+  /// in the editor rather than the viewer.
+  final bool editable;
 
   /// One picture at most this tall; several in a carousel this tall, 4dp in
   /// from either side.
@@ -209,7 +213,7 @@ class NoteImages extends StatelessWidget {
       button: true,
       label: 'Open ${a.name}',
       child: InkWell(
-        onTap: () => openAttachment(context, a),
+        onTap: () => openAttachment(context, a, editable: editable),
         child: Stack(
           children: [
             pictureHero(
@@ -249,7 +253,7 @@ class NoteImages extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: gap),
           // the carousel's extra-large corner, from the theme's shape scale
           shape: theme.dialogTheme.shape ?? RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-          onTap: (i) => openAttachment(context, images[i]),
+          onTap: (i) => openAttachment(context, images[i], editable: editable),
           children: [
             for (final a in images)
               Semantics(

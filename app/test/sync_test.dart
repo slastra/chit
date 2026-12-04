@@ -7,6 +7,7 @@ import 'package:chit/data/api.dart';
 import 'package:chit/data/database.dart';
 import 'package:chit/data/replica.dart';
 import 'package:chit/data/sync.dart';
+import 'package:chit/data/upload_body.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -183,5 +184,116 @@ void main() {
       await b.close();
     }
     await engine.stop();
+  });
+
+  group('an edited drawing', () {
+    const note = 'note00000000001', old = 'draw00000000001', newer = 'draw00000000002';
+    Json drawing(String id, {String file = ''}) => {
+      'id': id,
+      'note': note,
+      'file': file,
+      'name': 'Drawing, Dec 4 10.00.png',
+      'size': 3,
+      'type': 'image/png',
+      'deleted': false,
+      'created': '2026-12-04 10:00:00.000Z',
+      'clocks': <String, String>{},
+    };
+
+    Future<Replica> withOld() async {
+      final r = await fresh();
+      await r.replaceAll(
+        Snapshot(
+          seq: 5,
+          records: {
+            Collections.notes: [
+              {'id': note, 'owner': me, 'kind': 'text', 'title': 'Sketch'},
+            ],
+            Collections.attachments: [drawing(old, file: 'old.png')],
+          },
+        ),
+      );
+      await r.queueUpload(
+        id: newer,
+        note: note,
+        name: 'Drawing, Dec 4 10.05.png',
+        type: 'image/png',
+        size: 3,
+        path: '/tmp/$newer.png',
+        replaces: old,
+      );
+      return r;
+    }
+
+    test('hides the old one while it waits, and a dropped upload brings it back', () async {
+      final r = await withOld();
+      final shown = (await r.read()).attachments[note]!;
+      expect(shown.map((a) => a.id), [newer]);
+      expect(shown.single.replaces, old);
+      await r.dropUpload(newer);
+      expect((await r.read()).attachments[note]!.map((a) => a.id), [old]);
+    });
+
+    test('deletes the old one only once the new one lands', () async {
+      final r = await withOld();
+      final deleted = <String>[];
+      final streams = <StreamController<List<int>>>[];
+      final api = ChitApi(
+        server: 'https://chit.example',
+        token: 'x',
+        client: MockClient.streaming((req, body) async {
+          final path = req.url.path;
+          Future<http.StreamedResponse> json(Object o) async =>
+              http.StreamedResponse(Stream.value(utf8.encode(jsonEncode(o))), 200);
+          if (path.endsWith('/stream')) {
+            final c = StreamController<List<int>>();
+            streams.add(c);
+            return http.StreamedResponse(c.stream, 200);
+          }
+          if (path.endsWith('/uploads')) {
+            expect(deleted, isEmpty, reason: 'nothing deleted before the new one is sent');
+            return json({'offset': 0});
+          }
+          if (path.contains('/uploads/')) {
+            await body.drain<void>();
+            return json({'offset': 3, 'seq': 6, 'attachment': drawing(newer, file: 'new.png')});
+          }
+          if (path.endsWith('/ops')) {
+            final sent = jsonDecode(utf8.decode(await body.expand((c) => c).toList())) as Map;
+            final ops = (sent['ops'] as List).cast<Map>();
+            for (final op in ops) {
+              if (op['field'] == 'deleted' && op['value'] == true) deleted.add(op['id'] as String);
+            }
+            return json({
+              'seq': 7,
+              'results': [
+                for (final _ in ops) {'applied': true},
+              ],
+            });
+          }
+          return json({});
+        }),
+      );
+      final engine = SyncEngine(
+        replica: r,
+        api: api,
+        me: me,
+        clock: HlcClock('dev00001'),
+        openUpload: (u) async => UploadBody((start, end) => Stream.value(List.filled(end - start, 7)), 3),
+      );
+      await engine.start();
+      await pumpEventQueue(times: 50);
+      await engine.sendUploads();
+      await pumpEventQueue(times: 200);
+
+      expect(deleted, [old]);
+      final lib = await r.read();
+      expect(lib.attachments[note]!.map((a) => a.id), [newer]);
+      expect(lib.attachments[note]!.single.pending, isFalse);
+      for (final c in streams) {
+        await c.close();
+      }
+      await engine.stop();
+    });
   });
 }

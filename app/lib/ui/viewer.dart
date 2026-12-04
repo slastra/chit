@@ -14,6 +14,7 @@ import '../data/replica.dart';
 import '../state/providers.dart';
 import 'attachments.dart';
 import 'audio_player.dart';
+import 'drawing_actions.dart';
 import 'expressive.dart';
 import 'media_player.dart';
 import 'feedback.dart';
@@ -56,6 +57,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
   }
 
+  // a drawing's new version hides it, and this page then closes itself
+  Future<void> _draw(Attachment a) => editDrawing(context, a);
+
   void _delete(Attachment a) {
     removeAttachment(ref, a);
     context.pop();
@@ -75,6 +79,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       return const Scaffold(backgroundColor: Colors.black);
     }
     final dark = themeFor(_darkScheme(Theme.of(context).colorScheme.primary), ref.watch(themeSpecProvider).value);
+    final me = ref.watch(sessionProvider).value?.user.id ?? '';
+    final editable = canEditFiles(lib, widget.noteId, me);
     final images = all.where((x) => x.isImage).toList();
 
     final Widget body = switch (a.kind) {
@@ -111,6 +117,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
               onClose: () => context.pop(),
               onSave: a.pending ? null : () => _save(a),
               onRemove: () => _delete(a),
+              // a drawing carries on in the editor; any other picture can
+              // be drawn over (a new drawing, the picture left as it is)
+              onDraw: editable && a.isImage ? () => _draw(a) : null,
             ),
             body: SafeArea(top: false, child: body),
           ),
@@ -125,11 +134,18 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 /// the 48dp buttons and from the button to the headline, the headline in
 /// title large on surface, the subtitle in label medium on surface variant.
 class _ViewerBar extends StatelessWidget implements PreferredSizeWidget {
-  const _ViewerBar({required this.attachment, required this.onClose, required this.onSave, required this.onRemove});
+  const _ViewerBar({
+    required this.attachment,
+    required this.onClose,
+    required this.onSave,
+    required this.onRemove,
+    this.onDraw,
+  });
   final Attachment attachment;
   final VoidCallback onClose;
   final VoidCallback? onSave;
   final VoidCallback onRemove;
+  final VoidCallback? onDraw;
 
   @override
   Size get preferredSize => const Size.fromHeight(64);
@@ -168,6 +184,12 @@ class _ViewerBar extends StatelessWidget implements PreferredSizeWidget {
                   ],
                 ),
               ),
+              if (onDraw != null)
+                IconButton(
+                  tooltip: a.isDrawing ? 'Edit drawing' : 'Mark up',
+                  icon: Icon(a.isDrawing ? Icons.edit_outlined : Icons.draw_outlined),
+                  onPressed: onDraw,
+                ),
               if (onSave != null)
                 IconButton(tooltip: 'Save a copy', icon: const Icon(Icons.download_outlined), onPressed: onSave),
               IconButton(tooltip: 'Remove', icon: const Icon(Icons.delete_outline), onPressed: onRemove),

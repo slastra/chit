@@ -11,6 +11,7 @@ import '../data/sync.dart';
 import '../state/providers.dart';
 import 'audio_player.dart';
 import 'brand.dart';
+import 'create.dart' show newKindNamed, requestedNote;
 import 'feedback.dart';
 import 'phone_notifications.dart';
 import 'share_in.dart';
@@ -98,9 +99,23 @@ final _router = Provider<GoRouter>((ref) {
           ),
         ],
       ),
+      // home-screen shortcuts and the web app's: the board starts the note
+      GoRoute(
+        path: '/new/:kind',
+        redirect: (_, state) {
+          requestedNote.value = newKindNamed(state.pathParameters['kind'] ?? '');
+          return '/';
+        },
+      ),
       GoRoute(path: '/login', builder: (_, _) => const LoginPage()),
-      GoRoute(path: '/invite/:token', builder: (_, state) => InvitePage(token: state.pathParameters['token']!)),
-      GoRoute(path: '/reset/:token', builder: (_, state) => ResetPage(token: state.pathParameters['token']!)),
+      GoRoute(
+        path: '/invite/:token',
+        builder: (_, state) => InvitePage(token: state.pathParameters['token']!),
+      ),
+      GoRoute(
+        path: '/reset/:token',
+        builder: (_, state) => ResetPage(token: state.pathParameters['token']!),
+      ),
     ],
   );
 });

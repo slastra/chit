@@ -176,7 +176,15 @@ final uploadProgressProvider = StreamProvider<Map<String, double>>((ref) async* 
 /// Attaches [picked] to [note] (which must exist locally already): each
 /// file shows at once as pending and uploads when the server can take it.
 /// Returns the names of files over the size limit, which are left out.
-Future<List<String>> attachFiles(Replica replica, SyncEngine? engine, String note, List<NewFile> picked) async {
+/// [replaces]: an attachment the (one) file takes the place of once it
+/// lands, as an edited drawing does.
+Future<List<String>> attachFiles(
+  Replica replica,
+  SyncEngine? engine,
+  String note,
+  List<NewFile> picked, {
+  String? replaces,
+}) async {
   final tooBig = <String>[];
   for (final f in picked) {
     if (f.size > maxAttachmentSize) {
@@ -187,7 +195,15 @@ Future<List<String>> attachFiles(Replica replica, SyncEngine? engine, String not
     // the app's own copy (a Blob in IndexedDB on the web), so the original
     // can move or vanish before the upload runs
     final path = await files.keepCopy(id, f.name, from: f.path, bytes: f.bytes);
-    await replica.queueUpload(id: id, note: note, name: f.name, type: guessType(f.name), size: f.size, path: path);
+    await replica.queueUpload(
+      id: id,
+      note: note,
+      name: f.name,
+      type: guessType(f.name),
+      size: f.size,
+      path: path,
+      replaces: replaces,
+    );
   }
   unawaited(engine?.sendUploads());
   return tooBig;

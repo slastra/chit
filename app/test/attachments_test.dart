@@ -127,6 +127,41 @@ void main() {
       await queuePhoto(r);
       expect(await r.uploads(), hasLength(1));
     });
+
+    test('a database from before edited drawings gains the replaces column', () async {
+      // version 2's uploads had no replaces
+      final v2 = NativeDatabase.memory(
+        setup: (db) {
+          db.execute(
+            'CREATE TABLE records (collection TEXT NOT NULL, id TEXT NOT NULL, note TEXT NOT NULL DEFAULT \'\', '
+            'data TEXT NOT NULL, PRIMARY KEY (collection, id))',
+          );
+          db.execute(
+            'CREATE TABLE outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, op TEXT NOT NULL, created TEXT NOT NULL)',
+          );
+          db.execute('CREATE TABLE meta ("key" TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)');
+          db.execute(
+            'CREATE TABLE uploads (id TEXT NOT NULL PRIMARY KEY, note TEXT NOT NULL, name TEXT NOT NULL, '
+            'type TEXT NOT NULL, size INTEGER NOT NULL, path TEXT NULL, bytes BLOB NULL, created TEXT NOT NULL)',
+          );
+          db.execute(
+            "INSERT INTO uploads VALUES ('$photo', '$note', 'photo.jpg', 'image/jpeg', 3, '/tmp/p.jpg', NULL, 'x')",
+          );
+          db.userVersion = 2;
+        },
+      );
+      final r = Replica(ChitDb(v2));
+      expect((await r.uploads()).single.replaces, isNull, reason: 'a file queued before the upgrade is kept');
+      await r.queueUpload(
+        id: 'file00000000002',
+        note: note,
+        name: 'b.png',
+        type: 'image/png',
+        size: 1,
+        replaces: photo,
+      );
+      expect((await r.upload('file00000000002'))?.replaces, photo);
+    });
   });
 
   group('kinds', () {

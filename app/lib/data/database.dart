@@ -59,6 +59,10 @@ class Uploads extends Table {
   BlobColumn get bytes => blob().nullable()();
   TextColumn get created => text()();
 
+  /// The attachment this file takes the place of once it lands (an edited
+  /// drawing): deleted then, not before.
+  TextColumn get replaces => text().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -68,12 +72,13 @@ class ChitDb extends _$ChitDb {
   ChitDb([QueryExecutor? executor]) : super(executor ?? _open());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.createTable(uploads);
+      if (from == 2) await m.addColumn(uploads, uploads.replaces);
     },
     // a revoke deletes a note's records by note; without this it reads the
     // whole table. Idempotent, so it needs no schema bump
