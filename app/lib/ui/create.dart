@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -59,34 +62,79 @@ Future<void> startNote(BuildContext context, NewKind kind) async {
   }
 }
 
-/// A link to save, offered from the clipboard when it holds one.
+/// A link on the clipboard, if it holds one. Never waited on for long: a
+/// platform that asks permission to read it may not answer.
+Future<String?> _clipboardLink() async {
+  try {
+    final clip = (await Clipboard.getData(Clipboard.kTextPlain).timeout(const Duration(seconds: 1)))?.text?.trim();
+    return clip != null && RegExp(r'^https?://\S+$').hasMatch(clip) ? clip : null;
+  } on Object {
+    return null;
+  }
+}
+
+/// A link to save. The dialog opens at once; on the phone and desktop a
+/// link on the clipboard fills it in when read. Not on the web: reading
+/// the clipboard there asks the browser's permission, and the dialog used
+/// to wait on an answer that might never come (the Link choice did
+/// nothing), so the web leaves it to a paste.
 Future<String?> _askLink(BuildContext context) async {
-  final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
-  final looksLikeUrl = RegExp(r'^https?://\S+$').hasMatch(clip);
-  if (!context.mounted) return null;
-  final ctl = TextEditingController(text: looksLikeUrl ? clip : '');
-  final result = await showDialog<String>(
-    context: context,
-    builder: (context) => AlertDialog(
-      icon: const Icon(Icons.link),
-      title: const Text('Save a link'),
-      content: TextField(
-        controller: ctl,
-        autofocus: true,
-        keyboardType: TextInputType.url,
-        decoration: const InputDecoration(labelText: 'URL', hintText: 'https://', border: OutlineInputBorder()),
-        onSubmitted: (v) => Navigator.pop(context, v),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(context, ctl.text), child: const Text('Save')),
-      ],
-    ),
-  );
-  ctl.dispose();
+  final result = await showDialog<String>(context: context, builder: (_) => const _LinkDialog());
   final url = result?.trim() ?? '';
   if (url.isEmpty) return null;
   return url.contains('://') ? url : 'https://$url';
+}
+
+class _LinkDialog extends StatefulWidget {
+  const _LinkDialog();
+
+  @override
+  State<_LinkDialog> createState() => _LinkDialogState();
+}
+
+class _LinkDialogState extends State<_LinkDialog> {
+  // the dialog's own, so it lives as long as the field (through the
+  // closing animation too)
+  final _url = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb) {
+      unawaited(
+        _clipboardLink().then((clip) {
+          if (clip == null || !mounted || _url.text.isNotEmpty) return;
+          _url.value = TextEditingValue(
+            text: clip,
+            selection: TextSelection(baseOffset: 0, extentOffset: clip.length),
+          );
+        }),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    icon: const Icon(Icons.link),
+    title: const Text('Save a link'),
+    content: TextField(
+      controller: _url,
+      autofocus: true,
+      keyboardType: TextInputType.url,
+      decoration: const InputDecoration(labelText: 'URL', hintText: 'https://', border: OutlineInputBorder()),
+      onSubmitted: (v) => Navigator.pop(context, v),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+      TextButton(onPressed: () => Navigator.pop(context, _url.text), child: const Text('Save')),
+    ],
+  );
 }
 
 /// Animates a value toward [target] on a Material motion spring, and builds
