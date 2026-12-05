@@ -34,8 +34,8 @@ func searchCmd() *cobra.Command {
 		Use:   "search <words>...",
 		Short: "Find notes by what is in them",
 		Long: "Find notes by what is in them: every word must be somewhere on the note.\n" +
-			"The server searches; when it can't be reached, chit searches its own copy\n" +
-			"of your notes and says so.",
+			"The server searches. When it can't be reached and chitd is running, chit\n" +
+			"searches chitd's copy of your notes and says so.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
