@@ -268,3 +268,102 @@ func TestMediaEnrichmentFeedsHybridVectorSearch(t *testing.T) {
 		t.Fatalf("sensitive note kept vector row: count=%d err=%v", vecRows, err)
 	}
 }
+
+func TestSlice2ReviewFixesLongTextOffOverrideAndBackfillTermination(t *testing.T) {
+	e := newEnv(t)
+	longTranscript := string(bytes.Repeat([]byte("meeting notes about quarterly garden plans "), 160)) + " kumquat" // > 6,500 chars
+	if len(longTranscript) <= 6000 {
+		t.Fatalf("test transcript too short: %d", len(longTranscript))
+	}
+
+	var mode atomic.Int32 // 0 = long transcript + soft sensitive flag; 1 = Tier A secret in OCR
+	orSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		payload := map[string]any{
+			"ocr":                     "Garden sketch",
+			"caption":                 "Backyard bed diagram",
+			"transcript":              longTranscript,
+			"contains_sensitive_data": true,
+		}
+		if mode.Load() == 1 {
+			payload["ocr"] = "sk_" + "live_51NxYzAbCdEfGhIjKlMnOpQrSt"
+			payload["transcript"] = ""
+		}
+		b, _ := json.Marshal(payload)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": string(b)}}},
+			"usage":   map[string]any{"prompt_tokens": 200, "completion_tokens": 100, "cost": 0.00004},
+		})
+	}))
+	defer orSrv.Close()
+
+	ledger := enrich.NewLedger(e.app.DB(), enrich.DefaultBudgetConfig())
+	ai := enrich.NewOpenRouter(enrich.OpenRouterConfig{
+		APIKey:  "test-key",
+		BaseURL: orSrv.URL,
+		Client:  orSrv.Client(),
+	}, ledger)
+	rt := &enrichRuntime{app: e.app, ai: ai, ledger: ledger}
+
+	owner := e.user("shaun")
+	shaun := e.device(owner, "desk")
+
+	// 1. Plain note with no links gets enriched_v stamped so backfill finishes.
+	plainID := shaun.newNote("Plain note", "No links here")
+	if err := rt.handleIndex(context.Background(), &enrich.Job{Kind: enrich.KindIndex, TargetID: plainID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.DB().NewQuery("DELETE FROM chit_jobs").Execute(); err != nil {
+		t.Fatal(err)
+	}
+	rt.backfill()
+	var requeued int
+	if err := e.app.DB().NewQuery("SELECT count(*) FROM chit_jobs WHERE kind = 'index' AND target_id = {:id}").
+		Bind(map[string]any{"id": plainID}).Row(&requeued); err != nil || requeued != 0 {
+		t.Fatalf("plain note was re-queued by backfill: count=%d err=%v", requeued, err)
+	}
+
+	// 2. Owner overrides a VLM-flagged photo with sensitive="off": the
+	// >6,500-char transcript saves cleanly and stays unlocked.
+	noteID := shaun.newNote("Garden photo", "Notes from talk")
+	attID := newID()
+	f, _ := filesystem.NewFileFromBytes(tinyPNG(t), "garden.png")
+	if _, _, err := attach(e.app, owner, shaun.id, noteID, attID, f); err != nil {
+		t.Fatal(err)
+	}
+	// First run locks as "ai".
+	if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: attID}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ := e.app.FindRecordById(protocol.Notes, noteID)
+	if rec.GetString("sensitive") != protocol.SensitiveAI {
+		t.Fatalf("expected sensitive=ai, got %q", rec.GetString("sensitive"))
+	}
+	// Owner taps "Let AI read this" (sensitive="off").
+	shaun.clock.Observe(clocksOf(rec)["sensitive"])
+	shaun.mustApply(op(protocol.Notes, noteID, "sensitive", protocol.SensitiveOff, shaun.clock.Now()))
+	if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: attID}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ = e.app.FindRecordById(protocol.Notes, noteID)
+	if rec.GetString("sensitive") != protocol.SensitiveOff {
+		t.Fatalf("override did not stick: sensitive=%q, want off", rec.GetString("sensitive"))
+	}
+	if got := shaun.found("kumquat"); len(got) != 1 || got[0] != noteID {
+		t.Fatalf("long (>6500 char) transcript not saved/searchable: got %v", got)
+	}
+
+	// 3. Even under sensitive="off", an actual Tier A secret in OCR still locks.
+	mode.Store(1)
+	att2 := newID()
+	f2, _ := filesystem.NewFileFromBytes(tinyPNG(t), "secret.png")
+	if _, _, err := attach(e.app, owner, shaun.id, noteID, att2, f2); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: att2}); err != nil {
+		t.Fatal(err)
+	}
+	rec, _ = e.app.FindRecordById(protocol.Notes, noteID)
+	if rec.GetString("sensitive") != protocol.SensitiveAI {
+		t.Fatalf("Tier A secret under off should re-lock as ai, got %q", rec.GetString("sensitive"))
+	}
+}

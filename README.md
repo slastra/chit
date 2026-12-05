@@ -67,8 +67,9 @@ chit new "Wifi" "the code is on the router"
 chit add groceries coffee
 chit check groceries milk                # --undo to uncheck
 chit show groceries
-chit ls                                  # --archived, --trashed
+chit ls                                  # --archived, --trashed, --sensitive
 chit search vet bill                     # every word, anywhere on a note; --trashed
+chit sensitive wifi                      # mark sensitive (--off, --clear)
 chit pin groceries
 chit people
 chit share groceries angelica            # --viewer for read-only
@@ -111,6 +112,26 @@ capture grammar are in [docs/chitd.md](docs/chitd.md).
 `~/.config/chit/config.json` (mode 600). `CHIT_SERVER` overrides the saved server. The
 token refreshes itself when it is within three days of expiring. `"activity_toasts": false`
 turns off chitd's toasts for other people's edits.
+
+### Search and AI (optional)
+
+Keyword search over note text runs locally on the server with no external keys. Setting an
+OpenRouter API key enables search by meaning, image/drawing OCR and captions, and
+video/audio transcription.
+
+> **Privacy note:** when an OpenRouter key is configured, non-sensitive note text,
+> photos, drawings and recordings are sent to OpenRouter (with `data_collection: deny`) to
+> extract searchable text and vectors. Notes marked **Sensitive** (manually, or
+> automatically by the local secret scanner) stay on the server and are never sent out.
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `OPENROUTER_API_KEY` (or `CHIT_OPENROUTER_KEY`) | *(empty, off)* | Enables embeddings and media reading |
+| `CHIT_EXTRACT_MODEL` | `google/gemini-2.5-flash-lite` | Vision/audio extraction model |
+| `CHIT_EMBED_MODEL` | `openai/text-embedding-3-small` | 1,536-dim embedding model for search |
+| `CHIT_AI_DAILY_USD` | `0.50` | Daily spend cap (backfills pause at 80%) |
+| `CHIT_AI_MONTHLY_USD` | `5.00` | Monthly spend cap |
+| `CHIT_AI_SEARCH_RESERVE_USD` | `0.05` | Daily reserve kept for live search queries |
 
 ### Desktop theme
 

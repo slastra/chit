@@ -25,6 +25,10 @@ const (
 	// schema changes so the low-priority backfill sweeper refreshes stale rows.
 	enrichVersion = 1
 
+	// maxEnrichTextRunes matches the TextField Max on link_text, ocr, caption
+	// and transcript so an unexpectedly long response never fails validation.
+	maxEnrichTextRunes = 200_000
+
 	enrichPullForwardDelay = 15 * time.Second
 	enrichInactivityDelay  = 2 * time.Minute
 	enrichLinksDelay       = 5 * time.Second
@@ -193,8 +197,13 @@ func (r *enrichRuntime) handleIndex(ctx context.Context, j *enrich.Job) error {
 		if r.worker != nil {
 			r.worker.Notify()
 		}
-	} else if len(links) == 0 && note.GetString("link_text") != "" {
-		// All links were removed from the note: clear stale link_text.
+		// Skip embedding on this pass: handleLinks will re-enqueue KindIndex
+		// once link_text is saved, avoiding a duplicate embedding call.
+		return nil
+	} else if len(links) == 0 && (note.GetString("link_text") != "" || note.GetInt("enriched_v") < enrichVersion) {
+		// Plain note (or all links removed): clear any stale link_text and
+		// stamp enriched_v so the hourly backfill doesn't pick it up again.
+		hadLinkText := note.GetString("link_text") != ""
 		if err := r.app.RunInTransaction(func(tx core.App) error {
 			n, err := tx.FindRecordById(protocol.Notes, j.TargetID)
 			if err != nil {
@@ -207,7 +216,10 @@ func (r *enrichRuntime) handleIndex(ctx context.Context, j *enrich.Job) error {
 			if err := tx.Save(n); err != nil {
 				return err
 			}
-			return search.Reindex(tx, j.TargetID)
+			if hadLinkText {
+				return search.Reindex(tx, j.TargetID)
+			}
+			return nil
 		}); err != nil {
 			return err
 		}
@@ -265,7 +277,7 @@ func (r *enrichRuntime) handleLinks(ctx context.Context, j *enrich.Job) error {
 			parts = append(parts, strings.Join(line, " · "))
 		}
 	}
-	linkText := strings.Join(parts, "\n")
+	linkText := clipRunes(strings.Join(parts, "\n"), maxEnrichTextRunes)
 
 	err = r.app.RunInTransaction(func(tx core.App) error {
 		n, err := tx.FindRecordById(protocol.Notes, j.TargetID)
@@ -309,6 +321,11 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 	}
 	ctype := att.GetString("type")
 	if !isEnrichableMedia(ctype) {
+		return nil
+	}
+	// Attachments are immutable in chit (edits upload a new record), so an
+	// attachment already stamped at enrichVersion needs no disk read.
+	if att.GetInt("enriched_v") >= enrichVersion && att.GetString("content_hash") != "" {
 		return nil
 	}
 
@@ -382,12 +399,18 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 		}
 	}
 
-	// Layer 3 safety net: if the VLM flags credentials/IDs OR the extracted
-	// OCR/transcript trips the local scanner, purge everything and lock as "ai".
-	if ext.ContainsSensitiveData || enrich.ScanNote("", ext.OCR+"\n"+ext.Transcript, nil, note.GetString("sensitive")).Sensitive {
+	// Layer 3 safety net: if the VLM flags credentials/IDs (unless the owner
+	// explicitly set sensitive="off") OR the extracted OCR/transcript trips
+	// the local scanner (Tier A still applies under "off"), purge and lock.
+	isOff := note.GetString("sensitive") == protocol.SensitiveOff
+	if (!isOff && ext.ContainsSensitiveData) || enrich.ScanNote("", ext.OCR+"\n"+ext.Transcript, nil, note.GetString("sensitive")).Sensitive {
 		_, err := markSensitive(r.app, r.broker, noteID, protocol.SensitiveAI)
 		return err
 	}
+
+	ocr := clipRunes(ext.OCR, maxEnrichTextRunes)
+	caption := clipRunes(ext.Caption, maxEnrichTextRunes)
+	transcript := clipRunes(ext.Transcript, maxEnrichTextRunes)
 
 	err = r.app.RunInTransaction(func(tx core.App) error {
 		n, err := tx.FindRecordById(protocol.Notes, noteID)
@@ -399,9 +422,9 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 			return nil
 		}
 		a.Set("content_hash", contentHash)
-		a.Set("ocr", ext.OCR)
-		a.Set("caption", ext.Caption)
-		a.Set("transcript", ext.Transcript)
+		a.Set("ocr", ocr)
+		a.Set("caption", caption)
+		a.Set("transcript", transcript)
 		a.Set("enriched_v", enrichVersion)
 		a.Set("enriched_at", types.NowDateTime())
 		if err := tx.Save(a); err != nil {
@@ -480,6 +503,17 @@ func copyAndHashTemp(r io.Reader) (string, string, error) {
 		return "", "", err
 	}
 	return tmp.Name(), hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func clipRunes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
 }
 
 // bytesReader helper kept minimal if needed for tests.
