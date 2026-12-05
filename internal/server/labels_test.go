@@ -394,3 +394,17 @@ func TestSuggestionsCanBeTurnedOffForTheServer(t *testing.T) {
 		t.Fatal("with a key and no switch, suggestions should be on")
 	}
 }
+
+func TestFeaturesSayWhatIsOn(t *testing.T) {
+	e := newEnv(t)
+	b := e.broker()
+	if f := b.features(); f.SearchByMeaning || f.ReadsMedia || f.LabelSuggestions {
+		t.Fatalf("a plain server claims %+v", f)
+	}
+	m := &concepts{}
+	b.SetEmbedders(m, m)
+	b.SetLabeler(&jevStandIn{}, nil)
+	if f := b.features(); !f.SearchByMeaning || f.ReadsMedia || !f.LabelSuggestions {
+		t.Fatalf("features = %+v", f)
+	}
+}

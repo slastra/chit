@@ -412,3 +412,12 @@ type SuggestionAnswer struct {
 type SuggestionSettings struct {
 	Enabled bool `json:"enabled"`
 }
+
+// Features is what GET /api/chit/features answers: which of the optional,
+// model-backed parts this server has turned on. A server from before any
+// of them has no such route.
+type Features struct {
+	SearchByMeaning  bool `json:"search_by_meaning"`
+	ReadsMedia       bool `json:"reads_media"`
+	LabelSuggestions bool `json:"label_suggestions"`
+}

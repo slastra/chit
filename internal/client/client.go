@@ -177,6 +177,34 @@ func (c *Client) Search(ctx context.Context, q string) (*protocol.SearchResponse
 	return &resp, err
 }
 
+// Features asks which optional parts the server has on. A server from
+// before them answers 404, an *APIError.
+func (c *Client) Features(ctx context.Context) (*protocol.Features, error) {
+	var f protocol.Features
+	err := c.do(ctx, http.MethodGet, "/api/chit/features", nil, &f)
+	return &f, err
+}
+
+// Suggestions is the caller's label suggestions waiting for an answer.
+func (c *Client) Suggestions(ctx context.Context) (*protocol.SuggestionsResponse, error) {
+	var resp protocol.SuggestionsResponse
+	err := c.do(ctx, http.MethodGet, "/api/chit/suggestions", nil, &resp)
+	return &resp, err
+}
+
+// AnswerSuggestion records what was done with a suggestion: status is
+// protocol.SuggestionAccepted (label is what the note was filed under) or
+// protocol.SuggestionDismissed. It applies nothing; labels are set with ops.
+func (c *Client) AnswerSuggestion(ctx context.Context, id, status, label string) error {
+	return c.do(ctx, http.MethodPost, "/api/chit/suggestions/"+url.PathEscape(id),
+		protocol.SuggestionAnswer{Status: status, Label: label}, nil)
+}
+
+// SetSuggestions turns the caller's label suggestions on or off.
+func (c *Client) SetSuggestions(ctx context.Context, enabled bool) error {
+	return c.do(ctx, http.MethodPost, "/api/chit/suggestions/settings", protocol.SuggestionSettings{Enabled: enabled}, nil)
+}
+
 func (c *Client) Ops(ctx context.Context, ops []protocol.Op) (*protocol.OpsResponse, error) {
 	var resp protocol.OpsResponse
 	err := c.do(ctx, http.MethodPost, "/api/chit/ops", protocol.OpsRequest{Device: c.Device, Ops: ops}, &resp)

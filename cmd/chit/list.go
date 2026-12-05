@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -17,6 +18,7 @@ import (
 
 func lsCmd() *cobra.Command {
 	var archived, trashed, sensitive bool
+	var label string
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List notes in board order (pinned first)",
@@ -31,9 +33,25 @@ func lsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// --label: the notes under one label, wherever they are short of
+			// the trash, as the app's label shelf shows them
+			var under string
+			if label != "" {
+				l, err := notes.FindLabel(snap, label)
+				if err != nil {
+					return err
+				}
+				under = l.ID
+			}
 			var shown []protocol.Note
 			for _, n := range snap.Notes {
 				st := notes.StateOf(snap, n.ID)
+				if under != "" {
+					if n.Trashed == "" && slices.Contains(st.Labels, under) {
+						shown = append(shown, n)
+					}
+					continue
+				}
 				if sensitive {
 					if n.Trashed != "" || !protocol.IsSensitive(n.Sensitive) {
 						continue
@@ -101,6 +119,7 @@ func lsCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&archived, "archived", false, "list archived notes instead")
 	cmd.Flags().BoolVar(&trashed, "trashed", false, "list notes in the trash instead")
 	cmd.Flags().BoolVar(&sensitive, "sensitive", false, "list sensitive notes instead")
+	cmd.Flags().StringVar(&label, "label", "", "list the notes under this label instead")
 	return cmd
 }
 
@@ -153,6 +172,13 @@ func showCmd() *cobra.Command {
 			}
 			if line := reminderLine(notes.StateOf(snap, n.ID)); line != "" {
 				fmt.Println(line)
+			}
+			if ls := notes.LabelsOf(snap, n.ID); len(ls) > 0 {
+				names := make([]string, len(ls))
+				for i, l := range ls {
+					names[i] = l.Name
+				}
+				fmt.Println("Labels: " + strings.Join(names, ", "))
 			}
 			if n.Kind == "list" {
 				// Keep's order: open items, then the checked ones.

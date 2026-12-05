@@ -443,3 +443,8 @@ label's score and what the person did. That record is what the bands are tuned f
   or the new one's id. Answering twice is harmless.
 - `POST /api/chit/suggestions/settings` with `{"enabled": bool}` turns the caller's
   suggestions on or off.
+
+`GET /api/chit/features` (signed in) says which of the model-backed parts this server has
+on, so a client can say so and hide what isn't there:
+`{"search_by_meaning": bool, "reads_media": bool, "label_suggestions": bool}`. A server
+from before them has no such route.

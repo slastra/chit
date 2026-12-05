@@ -59,6 +59,7 @@ func Register(app core.App) *Broker {
 		g.GET("/invites", handleInvites)
 		g.GET("/preview", handlePreview)
 		g.GET("/search", func(e *core.RequestEvent) error { return handleSearch(e, b) })
+		g.GET("/features", func(e *core.RequestEvent) error { return handleFeatures(e, b) })
 		g.GET("/suggestions", func(e *core.RequestEvent) error { return handleSuggestions(e, b) })
 		g.POST("/suggestions/settings", handleSuggestionSettings)
 		g.POST("/suggestions/{id}", handleAnswerSuggestion)

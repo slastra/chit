@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/slastra/chit/internal/client"
 	"github.com/slastra/chit/internal/config"
 	"github.com/slastra/chit/internal/notes"
 	"github.com/slastra/chit/internal/protocol"
@@ -128,17 +130,31 @@ func statusCmd() *cobra.Command {
 				return err
 			}
 			st, derr := sock.New(sock.DefaultPath()).Status(cmd.Context())
+			// what the server does beyond keyword search; nil when it can't
+			// be asked or is from before any of it
+			var features *protocol.Features
+			if cfg.Server != "" && cfg.Token != "" {
+				ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
+				if f, err := client.New(cfg.Server, cfg.Token, cfg.Device).Features(ctx); err == nil {
+					features = f
+				}
+				cancel()
+			}
 			if jsonOut {
 				return printJSON(struct {
-					Server string       `json:"server"`
-					User   string       `json:"user"`
-					Chitd  *sock.Status `json:"chitd"`
-				}{cfg.Server, cfg.User.Email, st})
+					Server   string             `json:"server"`
+					User     string             `json:"user"`
+					Chitd    *sock.Status       `json:"chitd"`
+					Features *protocol.Features `json:"features"`
+				}{cfg.Server, cfg.User.Email, st, features})
 			}
 			if cfg.Token == "" {
 				fmt.Println("Not signed in. Run: chit login <server-url>")
 			} else {
 				fmt.Printf("Signed in to %s as %s.\n", cfg.Server, notes.DisplayName(cfg.User))
+			}
+			if features != nil {
+				fmt.Println(featuresLine(*features))
 			}
 			if derr != nil {
 				fmt.Println("chitd: not running (commands go straight to the server).")
@@ -155,6 +171,23 @@ func statusCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// featuresLine says in a sentence what the server's search covers and
+// whether it suggests labels.
+func featuresLine(f protocol.Features) string {
+	search := "Search: by keyword"
+	if f.SearchByMeaning {
+		search += " and by meaning"
+	}
+	if f.ReadsMedia {
+		search += ", including words in pictures and recordings"
+	}
+	labels := "Label suggestions: off on this server."
+	if f.LabelSuggestions {
+		labels = "Label suggestions: on (chit suggestions)."
+	}
+	return search + ". " + labels
 }
 
 func plural(n int, word string) string {

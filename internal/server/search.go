@@ -62,6 +62,20 @@ func (b *Broker) embedNote(ctx context.Context, app core.App, noteID string) err
 	return nil
 }
 
+// handleFeatures answers GET /api/chit/features: what this server does
+// beyond keyword search, so a client can say so and hide what isn't there.
+func handleFeatures(e *core.RequestEvent, b *Broker) error {
+	return e.JSON(http.StatusOK, b.features())
+}
+
+func (b *Broker) features() protocol.Features {
+	return protocol.Features{
+		SearchByMeaning:  b.search.Embedder != nil,
+		ReadsMedia:       b.enrich != nil && b.enrich.ai.Enabled(),
+		LabelSuggestions: b.decider != nil,
+	}
+}
+
 // backfillSearch indexes what the index is missing: every note on the first
 // start with search, none after. With search by meaning on, notes without a
 // current vector are queued behind live edits, to be scanned and embedded a

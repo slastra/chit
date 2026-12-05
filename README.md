@@ -69,6 +69,13 @@ chit check groceries milk                # --undo to uncheck
 chit show groceries
 chit ls                                  # --archived, --trashed, --sensitive
 chit search vet bill                     # every word, anywhere on a note; --trashed
+chit labels                              # yours, with how many notes each (rename, rm)
+chit label groceries errands             # file a note under a label (--new makes it)
+chit unlabel groceries errands
+chit ls --label errands
+chit suggestions                         # labels the server suggests for new notes
+chit suggestions accept groceries        # --as LABEL for another; dismiss to turn it down
+chit suggestions off                     # stop asking about your notes (on to start again)
 chit sensitive wifi                      # mark sensitive (--off, --clear)
 chit pin groceries
 chit people
@@ -77,7 +84,7 @@ chit attach groceries receipt.jpg        # files up to 250 MB
 chit get groceries receipt               # download (-o PATH, --thumb 320x320)
 chit detach groceries receipt
 chit remind groceries 17:30              # 10m, 2h, "tomorrow 9:00"; --clear
-chit status                              # session, and whether chitd is up
+chit status                              # session, what the server's search covers, chitd
 chit watch                               # live changes, Ctrl-C to stop
 ```
 
@@ -121,7 +128,8 @@ video/audio transcription, and label suggestions for new notes.
 
 Label suggestions can be turned off in three places: leave the key out (nothing above
 runs), set `CHIT_SUGGEST_LABELS=off` (search by meaning stays on, no label is ever
-suggested), or each person can turn their own off in the app's settings. A suggestion is
+suggested), or each person can turn their own off in the app's settings or with
+`chit suggestions off`. A suggestion is
 only ever offered. The server never labels a note for anyone.
 
 > **Privacy note:** when an OpenRouter key is configured, non-sensitive note text,
