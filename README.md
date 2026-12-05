@@ -85,8 +85,15 @@ chit get groceries receipt               # download (-o PATH, --thumb 320x320)
 chit detach groceries receipt
 chit remind groceries 17:30              # 10m, 2h, "tomorrow 9:00"; --clear
 chit status                              # session, what the server's search covers, chitd
+chit tui                                 # browse, search and edit in the terminal (? for keys)
 chit watch                               # live changes, Ctrl-C to stop
 ```
+
+`chit tui` shows your notes beside the open one: `/` searches as you type, `e` edits a note
+in `$VISUAL`, `$EDITOR` or `nvim` (a list as `- [ ]` lines), and `space` checks an item. It
+goes through chitd when it runs, so it works offline and updates live. In Kitty it draws
+pictures, drawings and video posters inline, and its colors come from the terminal's
+palette, with the accent from the desktop theme file below.
 
 Notes, items and people are found by name: an exact match first, then a prefix, then a
 substring. When several match, chit lists them with their ids. Every command takes

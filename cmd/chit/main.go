@@ -37,7 +37,7 @@ func main() {
 		loginCmd(), logoutCmd(), peopleCmd(), lsCmd(), showCmd(), newCmd(), addCmd(),
 		checkCmd(), rmCmd(), pinCmd(true), pinCmd(false), sensitiveCmd(), shareCmd(), unshareCmd(), inviteCmd(), watchCmd(),
 		attachCmd(), getCmd(), detachCmd(), remindCmd(), statusCmd(), searchCmd(),
-		labelsCmd(), labelCmd(true), labelCmd(false), suggestionsCmd(),
+		labelsCmd(), labelCmd(true), labelCmd(false), suggestionsCmd(), tuiCmd(),
 		&cobra.Command{
 			Use:   "version",
 			Short: "Print the chit version",
