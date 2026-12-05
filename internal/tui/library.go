@@ -305,7 +305,7 @@ func (l *library) snippet(id string, matches []protocol.SearchMatch) string {
 var (
 	// a line's lead, at its start or after the " · " the server's
 	// snippets join lines with
-	mdLead = regexp.MustCompile(`(?m)(^|· )\s*(?:#{1,6}\s+|[-*+•]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)`)
+	mdLead   = regexp.MustCompile(`(?m)(^|· )\s*(?:#{1,6}\s+|[-*+•]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)`)
 	mdInline = regexp.MustCompile("\\*\\*|__|`")
 )
 
