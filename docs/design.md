@@ -412,7 +412,11 @@ is asked about their own labels and gets their own suggestion.
   three words, that the person hasn't labeled. A person is asked about a note once.
 - **What is never sent:** a sensitive note, and a sensitive note's title as another
   note's example.
-- **Each person can turn suggestions off.** Then no model is asked about their labels.
+- **Privacy:** the note's text goes to OpenRouter and the model's provider, so each
+  person can turn suggestions off. Then no model is asked about their labels.
+- **Not a dialog:** the app shows a suggestion where the note is ("Label as Recipes? ✓ /
+  Other…"). Other opens the full picker, with `others` and then the rest of the person's
+  labels.
 
 Suggestions are kept in `label_suggestions`, one row per person per note, with every
 label's score and what the person did. That record is what the bands are tuned from.
