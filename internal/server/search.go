@@ -31,20 +31,26 @@ func (b *Broker) searchFor(ctx context.Context, app core.App, userID, q string) 
 	return b.search.Search(ctx, app, visibleNotes, dbx.Params{"me": userID}, q)
 }
 
-// SetEmbedder turns on search by meaning: queries are embedded with emb,
-// and embedNote keeps a vector for every note that may leave the server.
-// Without one, search is by keyword. Call it before the server starts.
-func (b *Broker) SetEmbedder(emb enrich.Embedder) { b.search.Embedder = emb }
+// SetEmbedders turns on search by meaning. forQueries embeds what people
+// type into search; forNotes embeds the notes themselves, from the index
+// job. They are two so that each can be budgeted on its own (a backlog of
+// notes must not use up what live searches need); the same embedder may be
+// given for both. Without them, search is by keyword. Call it before the
+// server starts.
+func (b *Broker) SetEmbedders(forNotes, forQueries enrich.Embedder) {
+	b.noteEmbedder = forNotes
+	b.search.Embedder = forQueries
+}
 
 // embedNote brings a note's vector up to date with its words, once the
 // note has passed the secret scan. It does nothing when search by meaning
 // is off. The index job calls it; it is the only path by which a note's
 // text reaches the embedder.
 func (b *Broker) embedNote(ctx context.Context, app core.App, noteID string) error {
-	if b.search.Embedder == nil {
+	if b.noteEmbedder == nil {
 		return nil
 	}
-	return search.EmbedNote(ctx, app, b.search.Embedder, noteID)
+	return search.EmbedNote(ctx, app, b.noteEmbedder, noteID)
 }
 
 // backfillSearch indexes what the index is missing: every note on the first
@@ -60,7 +66,7 @@ func backfillSearch(app core.App, b *Broker) {
 	if n > 0 {
 		app.Logger().Info("search index filled", "notes", n)
 	}
-	if b.search.Embedder == nil {
+	if b.noteEmbedder == nil {
 		return
 	}
 	ids, err := search.NeedVectors(app)

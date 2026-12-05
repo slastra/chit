@@ -11,6 +11,7 @@ import (
 
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/slastra/chit/internal/enrich"
 	"github.com/slastra/chit/internal/search"
 )
 
@@ -27,8 +28,9 @@ type Broker struct {
 	// who has which note open, for the streams of those who can see it
 	presence *presences
 
-	// search by keyword, and by meaning once SetEmbedder is called
-	search search.Searcher
+	// search by keyword, and by meaning once SetEmbedders is called
+	search       search.Searcher
+	noteEmbedder enrich.Embedder
 }
 
 func NewBroker() *Broker {

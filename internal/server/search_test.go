@@ -326,7 +326,7 @@ func (e *env) vectors() (n int) {
 func TestSearchByMeaning(t *testing.T) {
 	e := newEnv(t)
 	model := &concepts{}
-	e.broker().SetEmbedder(model)
+	e.broker().SetEmbedders(model, model)
 	shaun := e.device(e.user("shaun"), "desk")
 	vet := shaun.newNote("Happy Paws", "$185 for the checkup")
 	groceries, _ := shaun.newList("Saturday", "milk", "eggs")
@@ -369,7 +369,7 @@ func TestSearchByMeaning(t *testing.T) {
 
 func TestSearchByMeaningSeesOnlyWhatTheCallerCan(t *testing.T) {
 	e := newEnv(t)
-	e.broker().SetEmbedder(&concepts{})
+	func() { m := &concepts{}; e.broker().SetEmbedders(m, m) }()
 	shaun := e.device(e.user("shaun"), "desk")
 	eve := e.device(e.user("eve"), "laptop")
 	// eve holds one note among many of shaun's that are just as near
@@ -386,7 +386,7 @@ func TestSearchByMeaningSeesOnlyWhatTheCallerCan(t *testing.T) {
 func TestSearchDegradesToKeywords(t *testing.T) {
 	e := newEnv(t)
 	model := &concepts{}
-	e.broker().SetEmbedder(model)
+	e.broker().SetEmbedders(model, model)
 	shaun := e.device(e.user("shaun"), "desk")
 	vet := shaun.newNote("Vet", "clinic")
 	e.embedAll()
@@ -412,7 +412,7 @@ func TestSearchDegradesToKeywords(t *testing.T) {
 func TestSensitiveNotesAreNeverEmbedded(t *testing.T) {
 	e := newEnv(t)
 	model := &concepts{}
-	e.broker().SetEmbedder(model)
+	e.broker().SetEmbedders(model, model)
 	shaun := e.device(e.user("shaun"), "desk")
 	clean := shaun.newNote("Vet", "clinic for the dog")
 	locked := shaun.newNote("Wifi", "password: K9!mPx2qL")
@@ -458,7 +458,7 @@ func TestSensitiveNotesAreNeverEmbedded(t *testing.T) {
 // A note edited or deleted keeps no stale vector.
 func TestVectorsFollowTheNote(t *testing.T) {
 	e := newEnv(t)
-	e.broker().SetEmbedder(&concepts{})
+	func() { m := &concepts{}; e.broker().SetEmbedders(m, m) }()
 	shaun := e.device(e.user("shaun"), "desk")
 	note := shaun.newNote("Errands", "milk and eggs")
 	e.embedAll()
