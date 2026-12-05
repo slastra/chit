@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/slastra/chit/internal/enrich"
 	"github.com/slastra/chit/internal/protocol"
 	"github.com/slastra/chit/internal/search"
 )
@@ -399,6 +401,11 @@ func TestSearchDegradesToKeywords(t *testing.T) {
 	}
 	if len(resp.Results) != 1 || resp.Results[0].Note != vet {
 		t.Fatalf("the keyword answer should still come: %+v", resp.Results)
+	}
+	// out of budget is its own reason
+	model.err = fmt.Errorf("embedding refused: %w", enrich.ErrBudget)
+	if resp := shaun.search("clinic"); !resp.Degraded || resp.DegradedReason != "budget_cap" {
+		t.Fatalf("over budget: %+v", resp)
 	}
 	// a failure is not remembered: the next search asks again
 	model.err = nil

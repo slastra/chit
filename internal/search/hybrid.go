@@ -83,9 +83,13 @@ func (s *Searcher) Search(ctx context.Context, app core.App, visible string, par
 	vec, err := s.queryVector(ctx, query)
 	if err != nil {
 		resp.Degraded = true
-		resp.DegradedReason = "embedding_unavailable"
-		if errors.Is(err, context.DeadlineExceeded) {
+		switch {
+		case errors.Is(err, enrich.ErrBudget):
+			resp.DegradedReason = "budget_cap"
+		case errors.Is(err, context.DeadlineExceeded):
 			resp.DegradedReason = "embedding_timeout"
+		default:
+			resp.DegradedReason = "embedding_unavailable"
 		}
 		return resp, nil
 	}
@@ -114,7 +118,7 @@ func (s *Searcher) queryVector(ctx context.Context, query string) ([]float32, er
 	defer cancel()
 	vecs, err := s.Embedder.Embed(ctx, []string{key})
 	if err != nil {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !errors.Is(err, enrich.ErrBudget) {
 			return nil, context.DeadlineExceeded
 		}
 		return nil, err

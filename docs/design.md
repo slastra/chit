@@ -345,7 +345,7 @@ as a `SearchResponse`:
   does, with `degraded_reason`, and **`missing`** lists the sources that were not searched.
   A server with no embedding model answers `lexical` and is not degraded. One that has a
   model and couldn't reach it in time answers `lexical`, degraded, with the reason
-  `embedding_timeout` or `embedding_unavailable`.
+  `embedding_timeout`, `embedding_unavailable` or `budget_cap`.
 - **Offline, a client searches its own copy** (titles, bodies, items and label names) and
   presents that as the same shape: `mode: "local"`, `degraded: true`,
   `degraded_reason: "offline"`. The app says so where the results are shown.
