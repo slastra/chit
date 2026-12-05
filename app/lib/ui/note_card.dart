@@ -41,6 +41,7 @@ class NoteCard extends ConsumerStatefulWidget {
     this.overhang = 0,
     this.open = false,
     this.present = const [],
+    this.foundBy,
   });
 
   /// The note and what goes with it. The card rebuilds only when this
@@ -83,6 +84,10 @@ class NoteCard extends ConsumerStatefulWidget {
   /// Whether this note is the one open in the detail pane beside the board:
   /// its card takes the pane's tone, tying the two together.
   final bool open;
+
+  /// Why a search found this note, when nothing on the card says so (see
+  /// [SearchAnswer.why]): a mark at the card's foot.
+  final ({String label, String detail})? foundBy;
 
   @override
   ConsumerState<NoteCard> createState() => _NoteCardState();
@@ -153,6 +158,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
     final showDone = note.isList && done > 0 && !allDone; // the list says it when all are done
     final labels = view.labels;
     final hasFooter =
+        widget.foundBy != null ||
         note.isSensitive ||
         (link != null && preview == null) ||
         reminderAt != null ||
@@ -279,6 +285,13 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                                 runSpacing: 8,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
+                                  if (widget.foundBy case final why?)
+                                    _Mark(
+                                      icon: Icons.manage_search,
+                                      label: why.label,
+                                      ink: faint,
+                                      tooltip: why.detail.isEmpty ? 'Found by what it is about' : why.detail,
+                                    ),
                                   if (note.isSensitive)
                                     _Mark(
                                       icon: Icons.lock_outline,

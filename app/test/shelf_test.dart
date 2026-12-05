@@ -105,6 +105,38 @@ void main() {
     expect(degraded.matches['a']!.single.source, 'ocr');
   });
 
+  test('a search answer says why a note was found, when its card will not', () {
+    final answer = SearchAnswer.fromJson({
+      'results': [
+        {
+          'note_id': 'words',
+          'matches': [
+            {'source': 'title', 'snippet': 'Vet'},
+            {'source': 'semantic'},
+          ],
+        },
+        {
+          'note_id': 'meaning',
+          'matches': [
+            {'source': 'semantic'},
+          ],
+        },
+        {
+          'note_id': 'photo',
+          'matches': [
+            {'source': 'semantic'},
+            {'source': 'ocr', 'snippet': 'Happy Paws Clinic'},
+          ],
+        },
+      ],
+      'mode': 'hybrid',
+    });
+    expect(answer.why('words'), isNull);
+    expect(answer.why('nothing'), isNull);
+    expect(answer.why('meaning'), (label: 'Related', detail: ''));
+    expect(answer.why('photo'), (label: 'In a picture', detail: 'Happy Paws Clinic'));
+  });
+
   test('a search from Notes reaches the archive, under its own heading', () {
     final lib = Library(
       notes: [

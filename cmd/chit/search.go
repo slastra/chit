@@ -89,11 +89,17 @@ func searchCmd() *cobra.Command {
 			for _, r := range shown {
 				n := byID[r.Note]
 				fmt.Println(notes.Title(n))
+				said := false
 				for _, m := range r.Matches {
 					if m.Source == protocol.SourceTitle || m.Snippet == "" {
 						continue
 					}
 					fmt.Printf("    %s: %s\n", sourceNames[m.Source], oneLine(m.Snippet, 100))
+					said = true
+				}
+				// found by meaning alone: no words to show, so say that
+				if !said && len(r.Matches) > 0 && r.Matches[0].Source == protocol.SourceSemantic {
+					fmt.Println("    related")
 				}
 			}
 			return nil

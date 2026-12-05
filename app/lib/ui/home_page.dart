@@ -381,7 +381,9 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     final id = view.note.id;
     final last = _cards[id];
     final who = [for (final p in present) '${p.user}:${p.editing}'].join(',');
-    if (last != null && last.view == view && last.how == (how, me, who)) return last.card;
+    // why the server's search found it, when the card itself doesn't show
+    final why = _answer?.why(id);
+    if (last != null && last.view == view && last.how == (how, me, who, why)) return last.card;
     final card = NoteCard(
       overhang: _checkOverhang,
       view: view,
@@ -396,8 +398,9 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
       // where a long press lifts the card, lifting selects it
       longPressSelects: !how.canDrag,
       present: present,
+      foundBy: why,
     );
-    _cards[id] = (view: view, how: (how, me, who), card: card);
+    _cards[id] = (view: view, how: (how, me, who, why), card: card);
     return card;
   }
 

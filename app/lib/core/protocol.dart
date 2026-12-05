@@ -442,6 +442,28 @@ final class SearchAnswer {
     missing: [...(j['missing'] as List? ?? const []).cast<String>()],
   );
 
+  /// Why [note] was found, when its card won't show it: the words were in a
+  /// picture or said in a video, on a linked page, or weren't there at all
+  /// and only the meaning matched. Null when the note wasn't found by the
+  /// server, or matched in its own title, text or items, which the card
+  /// shows. [label] is a word or two for a mark on the card; [detail] is
+  /// the words around the match, when there are any.
+  ({String label, String detail})? why(String note) {
+    final list = matches[note];
+    if (list == null || list.isEmpty) return null;
+    const onCard = {'title', 'body', 'items'};
+    if (list.any((m) => onCard.contains(m.source))) return null;
+    final m = list.firstWhere((m) => m.source != 'semantic', orElse: () => list.first);
+    final label = switch (m.source) {
+      'ocr' => 'In a picture',
+      'caption' => 'In a picture',
+      'transcript' => 'Said in a recording',
+      'link' => 'On a linked page',
+      _ => 'Related',
+    };
+    return (label: label, detail: m.snippet);
+  }
+
   /// What to tell the person when the answer is less than a full one, or
   /// null when there is nothing to say.
   String? get notice => switch ((mode, degraded, reason)) {
