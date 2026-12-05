@@ -1,0 +1,26 @@
+{
+  "manifest_version": 2,
+  "name": "chit",
+  "version": "1.0.0",
+  "description": "Save pictures, videos, selected text and pages to chit from the right-click menu.",
+  "homepage_url": "https://github.com/slastra/chit",
+  "icons": {
+    "16": "icons/chit-16.png",
+    "32": "icons/chit-32.png",
+    "48": "icons/chit-48.png",
+    "96": "icons/chit-96.png"
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "permissions": ["menus", "nativeMessaging", "notifications", "<all_urls>"],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "chit@lastra.us",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  }
+}

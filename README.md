@@ -113,6 +113,20 @@ flutter build apk --release --target-platform android-arm64
 On Android it also shows reminders as alarms (with Done and Snooze), takes text, links and
 files shared to it, and checks for other people's edits every 15 minutes while closed.
 
+### Firefox
+
+The extension in `extension/firefox` adds "Save to chit" to the right-click menu for selected
+text, an image, a video, or the page itself. Each makes a note with the page's title and
+address; a picture or video comes along as an attachment (a streamed video, which can't be
+downloaded, is saved by its address). It hands what you clicked to chit on the same computer
+through Firefox's native messaging, so it saves through chitd when that runs (offline too)
+and Firefox never holds a login.
+
+```sh
+chit firefox install                     # once: let Firefox reach chit, then restart Firefox
+extension/sign.sh                        # sign it (unlisted) and install the .xpi it makes
+```
+
 ### chitd
 
 `chitd` keeps a local replica, works offline, and serves lastshell and the CLI over a unix
