@@ -377,13 +377,14 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     String me,
     ({bool canDrag, bool open, bool selected, bool selecting}) how,
     List<({String user, bool editing})> present,
+    ({LabelSuggestion suggestion, String labelName, bool isNew})? suggestion,
   ) {
     final id = view.note.id;
     final last = _cards[id];
     final who = [for (final p in present) '${p.user}:${p.editing}'].join(',');
     // why the server's search found it, when the card itself doesn't show
     final why = _answer?.why(id);
-    if (last != null && last.view == view && last.how == (how, me, who, why)) return last.card;
+    if (last != null && last.view == view && last.how == (how, me, who, why, suggestion)) return last.card;
     final card = NoteCard(
       overhang: _checkOverhang,
       view: view,
@@ -399,8 +400,14 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
       longPressSelects: !how.canDrag,
       present: present,
       foundBy: why,
+      suggestion: suggestion,
+      onAcceptSuggestion: suggestion == null ? null : () => acceptLabelSuggestion(ref, suggestion.suggestion),
+      onOtherSuggestion: suggestion == null
+          ? null
+          : () => unawaited(openSuggestionPicker(context, ref, suggestion.suggestion)),
+      onDismissSuggestion: suggestion == null ? null : () => dismissLabelSuggestion(ref, suggestion.suggestion),
     );
-    _cards[id] = (view: view, how: (how, me, who, why), card: card);
+    _cards[id] = (view: view, how: (how, me, who, why, suggestion), card: card);
     return card;
   }
 
@@ -506,6 +513,8 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     final me = ref.watch(sessionProvider.select((s) => s.value?.user.id ?? ''));
     // who else has which note open, for a face on its card
     final present = ref.watch(presenceProvider).value ?? const {};
+    // pending label suggestions, when offered by the server and turned on
+    final suggestions = ref.watch(suggestionsProvider).value ?? SuggestionsState.unavailable;
     // cards of notes gone from the library go too
     _cards.removeWhere((id, _) => lib.note(id) == null);
     // the server's finds join this device's own, for the words in the bar
@@ -617,22 +626,40 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
       ),
     );
 
-    Widget card(Note n) => MasonryChild(
-      key: ValueKey(n.id),
-      tag: n.id,
-      child: RepaintBoundary(
-        child: _Placeable(
-          hidden: _drag.id == n.id,
-          overhang: _checkOverhang,
-          child: _card(lib.viewOf(n.id), me, (
-            canDrag: canDrag,
-            open: wide && _openNote == n.id,
-            selected: selected.contains(n.id),
-            selecting: selected.isNotEmpty,
-          ), present[n.id] ?? const []),
+    ({LabelSuggestion suggestion, String labelName, bool isNew})? suggestionFor(NoteView v) {
+      if (_shelf == Shelf.trash || v.labels.isNotEmpty) return null;
+      if (!suggestions.available || !suggestions.enabled) return null;
+      final s = suggestions.byNote[v.note.id];
+      if (s == null) return null;
+      final name = s.resolveName(lib.labels);
+      return name == null ? null : (suggestion: s, labelName: name, isNew: s.isNewFor(lib.labels));
+    }
+
+    Widget card(Note n) {
+      final nv = lib.viewOf(n.id);
+      return MasonryChild(
+        key: ValueKey(n.id),
+        tag: n.id,
+        child: RepaintBoundary(
+          child: _Placeable(
+            hidden: _drag.id == n.id,
+            overhang: _checkOverhang,
+            child: _card(
+              nv,
+              me,
+              (
+                canDrag: canDrag,
+                open: wide && _openNote == n.id,
+                selected: selected.contains(n.id),
+                selecting: selected.isNotEmpty,
+              ),
+              present[n.id] ?? const [],
+              suggestionFor(nv),
+            ),
+          ),
         ),
-      ),
-    );
+      );
+    }
 
     // one grid for both sections, so a note keeps its card (and its glide)
     // when it is pinned or unpinned by dragging

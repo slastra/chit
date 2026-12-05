@@ -246,6 +246,14 @@ final presenceProvider = StreamProvider<Map<String, List<({String user, bool edi
   yield* engine.presenceStream;
 });
 
+/// Pending label suggestions and whether this server and account offer them.
+final suggestionsProvider = StreamProvider<SuggestionsState>((ref) async* {
+  final engine = ref.watch(engineProvider);
+  if (engine == null) return;
+  yield engine.suggestions;
+  yield* engine.suggestionsStream;
+});
+
 /// Everything in the replica, live.
 final libraryProvider = StreamProvider<Library>((ref) => ref.watch(replicaProvider).watch());
 

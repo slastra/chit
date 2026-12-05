@@ -473,3 +473,152 @@ final class SearchAnswer {
     _ => 'Keyword search only right now.',
   };
 }
+
+/// How well a note fits one of the caller's existing labels.
+typedef SuggestionScore = ({String label, double probability});
+
+/// A label the server suggests for one of the caller's notes: either [label]
+/// (an existing label id) or [name] (a new label to create). Never both.
+/// [others] are other existing labels that might fit, best first.
+final class LabelSuggestion {
+  const LabelSuggestion({
+    required this.id,
+    required this.note,
+    this.label = '',
+    this.name = '',
+    this.probability = 0,
+    this.others = const [],
+    this.status = 'pending',
+    this.created = '',
+  });
+
+  final String id;
+  final String note;
+  final String label;
+  final String name;
+  final double probability;
+  final List<SuggestionScore> others;
+  final String status;
+  final String created;
+
+  /// True when the suggestion proposes creating a brand-new label.
+  bool get isNew => label.isEmpty && name.isNotEmpty;
+
+  /// True when accepting this suggestion will create a new label given
+  /// [labels] (false if a label with the same name already exists, e.g.
+  /// because the person just accepted the same new-label offer on another note).
+  bool isNewFor(Iterable<Label> labels) {
+    if (!isNew) return false;
+    final want = name.trim().toLowerCase();
+    for (final l in labels) {
+      if (!l.deleted && l.name.trim().toLowerCase() == want) return false;
+    }
+    return true;
+  }
+
+  /// The label name to display: resolves [label] against [labels], or uses
+  /// [name] for a new label. Null when [label] refers to a deleted label or
+  /// neither is set.
+  String? resolveName(Iterable<Label> labels) {
+    if (label.isNotEmpty) {
+      for (final l in labels) {
+        if (l.id == label && !l.deleted && l.name.isNotEmpty) return l.name;
+      }
+      return null;
+    }
+    final clean = name.trim();
+    return clean.isEmpty ? null : clean;
+  }
+
+  /// Alternative label ids for the top of the label picker, best first.
+  List<String> get otherLabelIds => [
+    for (final o in others)
+      if (o.label.isNotEmpty) o.label,
+  ];
+
+  factory LabelSuggestion.fromJson(Json j) => LabelSuggestion(
+    id: j['id'] as String? ?? '',
+    note: j['note'] as String? ?? '',
+    label: j['label'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    probability: (j['probability'] as num?)?.toDouble() ?? 0,
+    others: List.unmodifiable([
+      for (final o in (j['others'] as List? ?? const []).cast<Map>())
+        (label: o['label'] as String? ?? '', probability: (o['probability'] as num?)?.toDouble() ?? 0),
+    ]),
+    status: j['status'] as String? ?? 'pending',
+    created: j['created'] as String? ?? '',
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is LabelSuggestion &&
+      other.id == id &&
+      other.note == note &&
+      other.label == label &&
+      other.name == name &&
+      other.status == status &&
+      other.others.length == others.length;
+
+  @override
+  int get hashCode => Object.hash(id, note, label, name, status, others.length);
+}
+
+/// The caller's pending label suggestions and whether this server offers them.
+/// When [available] is false (the server has no AI key), the feature stays
+/// hidden everywhere.
+final class SuggestionsState {
+  const SuggestionsState({
+    required this.available,
+    required this.enabled,
+    required this.byNote,
+  });
+
+  static const unavailable = SuggestionsState(available: false, enabled: false, byNote: {});
+
+  final bool available;
+  final bool enabled;
+
+  /// Pending suggestions keyed by note id.
+  final Map<String, LabelSuggestion> byNote;
+
+  factory SuggestionsState.fromJson(Json j) {
+    final available = j['available'] == true;
+    final enabled = j['enabled'] == true;
+    final map = <String, LabelSuggestion>{};
+    if (available && enabled) {
+      for (final raw in (j['suggestions'] as List? ?? const []).cast<Map>()) {
+        final s = LabelSuggestion.fromJson(raw.cast<String, Object?>());
+        if (s.note.isNotEmpty && s.status == 'pending' && !map.containsKey(s.note)) {
+          map[s.note] = s;
+        }
+      }
+    }
+    return SuggestionsState(available: available, enabled: enabled, byNote: Map.unmodifiable(map));
+  }
+
+  /// Returns a copy with [s] added (or replaced for its note).
+  SuggestionsState withSuggestion(LabelSuggestion s) {
+    if (s.note.isEmpty || s.status != 'pending') return this;
+    final next = Map<String, LabelSuggestion>.of(byNote)..[s.note] = s;
+    return SuggestionsState(available: true, enabled: true, byNote: Map.unmodifiable(next));
+  }
+
+  /// Returns a copy without the suggestion with [id].
+  SuggestionsState withoutId(String id) {
+    if (!byNote.values.any((s) => s.id == id)) return this;
+    final next = {
+      for (final MapEntry(:key, :value) in byNote.entries)
+        if (value.id != id) key: value,
+    };
+    return SuggestionsState(available: available, enabled: enabled, byNote: Map.unmodifiable(next));
+  }
+
+  /// Returns a copy with [enabled] updated (clearing pending suggestions when
+  /// turned off).
+  SuggestionsState withEnabled(bool nextEnabled) => SuggestionsState(
+    available: available,
+    enabled: nextEnabled,
+    byNote: nextEnabled ? byNote : const {},
+  );
+}

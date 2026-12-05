@@ -41,17 +41,236 @@ void _setLabel(WidgetRef ref, Iterable<String> notes, String label, {required bo
   );
 }
 
+/// Applies [s] (or [chosenLabelId] when another label was picked) using normal
+/// ops, creating the label first when [s] proposes a new name, then reports the
+/// answer to the server.
+void acceptLabelSuggestion(WidgetRef ref, LabelSuggestion s, {String? chosenLabelId}) {
+  final engine = ref.read(engineProvider);
+  final lib = ref.read(libraryProvider).value;
+  if (engine == null || lib == null) return;
+  final ops = <Op>[];
+  var labelId = chosenLabelId ?? s.label;
+  if (labelId.isEmpty && s.name.isNotEmpty) {
+    final clean = labelName(s.name);
+    if (clean.isEmpty) return;
+    final existing = labelNamed(lib.labels, clean);
+    if (existing != null) {
+      labelId = existing.id;
+    } else {
+      labelId = randomId();
+      ops.add(engine.op(Collections.labels, labelId, 'name', clean));
+    }
+  }
+  if (labelId.isEmpty) return;
+  final changes = toggleLabel({s.note: lib.stateOf(s.note).labels}, labelId, on: true);
+  for (final MapEntry(key: note, value: ids) in changes.entries) {
+    ops.add(engine.op(Collections.noteState, note, 'labels', ids));
+  }
+  if (ops.isNotEmpty) unawaited(engine.edit(ops));
+  unawaited(engine.answerSuggestion(s, status: 'accepted', label: labelId));
+}
+
+/// Dismisses [s] locally and reports the dismissal to the server.
+void dismissLabelSuggestion(WidgetRef ref, LabelSuggestion s) {
+  final engine = ref.read(engineProvider);
+  if (engine == null) return;
+  unawaited(engine.answerSuggestion(s, status: 'dismissed'));
+}
+
+/// Opens the label picker from a suggestion's "Other…" action, listing
+/// [LabelSuggestion.otherLabelIds] first and recording the first label picked
+/// as the accepted answer.
+Future<void> openSuggestionPicker(BuildContext context, WidgetRef ref, LabelSuggestion s) {
+  var answered = false;
+  return showLabelPicker(
+    context,
+    [s.note],
+    suggested: s.otherLabelIds,
+    onPicked: (labelId) {
+      if (answered) return;
+      answered = true;
+      unawaited(ref.read(engineProvider)?.answerSuggestion(s, status: 'accepted', label: labelId));
+    },
+  );
+}
+
+/// Inline, non-modal suggestion prompt shown on a note card or note page:
+/// "Label as Recipes? ✓ / Other…" (or "New label \"Travel\"?").
+class LabelSuggestionBar extends StatelessWidget {
+  const LabelSuggestionBar({
+    super.key,
+    required this.labelName,
+    required this.isNew,
+    required this.onAccept,
+    required this.onOther,
+    required this.onDismiss,
+    this.ink,
+    this.compact = false,
+  });
+
+  final String labelName;
+  final bool isNew;
+  final VoidCallback onAccept;
+  final VoidCallback onOther;
+  final VoidCallback onDismiss;
+  final Color? ink;
+  final bool compact;
+
+  String get _prompt => isNew ? 'New label "$labelName"?' : 'Label as $labelName?';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final fg = ink ?? scheme.onSurface;
+    final muted = fg.withValues(alpha: 0.72);
+    // New-label offers appear more quietly than matches for existing labels.
+    final promptColor = isNew ? muted : fg;
+    final pillBg = isNew ? Colors.transparent : fg.withValues(alpha: 0.12);
+    final pillBorder = isNew ? Border.all(color: fg.withValues(alpha: 0.28)) : null;
+    final icon = isNew ? Icons.new_label_outlined : Icons.label_outline;
+    final acceptTip = isNew ? 'Create and apply "$labelName"' : 'Label as $labelName';
+
+    Widget acceptButton() => Tooltip(
+      message: acceptTip,
+      child: Semantics(
+        button: true,
+        label: acceptTip,
+        child: Material(
+          color: pillBg,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: onAccept,
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              decoration: pillBorder == null
+                  ? null
+                  : BoxDecoration(border: pillBorder, borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              child: Icon(Icons.check, size: 16, color: promptColor),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Widget otherButton() => Tooltip(
+      message: 'Choose another label',
+      child: InkWell(
+        onTap: onOther,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Text('Other…', style: theme.textTheme.labelMedium?.copyWith(color: muted)),
+        ),
+      ),
+    );
+
+    Widget dismissButton() => Tooltip(
+      message: 'Dismiss suggestion',
+      child: Semantics(
+        button: true,
+        label: 'Dismiss suggestion',
+        child: InkWell(
+          onTap: onDismiss,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Icon(Icons.close, size: 16, color: muted),
+          ),
+        ),
+      ),
+    );
+
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(icon, size: 15, color: muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _prompt,
+                    style: theme.textTheme.labelMedium?.copyWith(color: promptColor),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                dismissButton(),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [acceptButton(), otherButton()],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _prompt,
+              style: theme.textTheme.bodyMedium?.copyWith(color: promptColor),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          acceptButton(),
+          const SizedBox(width: 4),
+          otherButton(),
+          const SizedBox(width: 2),
+          dismissButton(),
+        ],
+      ),
+    );
+  }
+}
+
 /// Labels [notes]: a checkbox per label (a dash where only some of the
 /// notes have it), a filter, and creating a label from what was typed. A
 /// dialog on expanded windows, a bottom sheet on compact ones. Each change
-/// applies as it is made.
-Future<void> showLabelPicker(BuildContext context, List<String> notes) {
-  return showAdaptive<void>(context, maxWidth: 400, maxHeight: 560, build: (_, _) => _LabelPicker(notes: notes));
+/// applies as it is made. When [suggested] is given, those labels appear first
+/// before the rest. [onPicked] fires when a label is turned on or created.
+Future<void> showLabelPicker(
+  BuildContext context,
+  List<String> notes, {
+  List<String> suggested = const [],
+  ValueChanged<String>? onPicked,
+}) {
+  return showAdaptive<void>(
+    context,
+    maxWidth: 400,
+    maxHeight: 560,
+    build: (_, _) => _LabelPicker(notes: notes, suggested: suggested, onPicked: onPicked),
+  );
 }
 
 class _LabelPicker extends ConsumerStatefulWidget {
-  const _LabelPicker({required this.notes});
+  const _LabelPicker({required this.notes, this.suggested = const [], this.onPicked});
   final List<String> notes;
+  final List<String> suggested;
+  final ValueChanged<String>? onPicked;
 
   @override
   ConsumerState<_LabelPicker> createState() => _LabelPickerState();
@@ -71,9 +290,30 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
     if (id == null) return;
     // the label's record and the notes' lists go out together, in order
     _setLabel(ref, widget.notes, id, on: true);
+    widget.onPicked?.call(id);
     _filter.clear();
     setState(() {});
   }
+
+  void _toggle(Library lib, Label l) {
+    final on = labelState([for (final n in widget.notes) lib.stateOf(n).labels], l.id) != true;
+    _setLabel(ref, widget.notes, l.id, on: on);
+    if (on) widget.onPicked?.call(l.id);
+  }
+
+  Widget _tile(Library lib, Label l) => CheckboxListTile(
+    controlAffinity: ListTileControlAffinity.leading,
+    tristate: true,
+    value: labelState([for (final n in widget.notes) lib.stateOf(n).labels], l.id),
+    // a dash (some of the notes) checks it for all of them
+    onChanged: (_) => _toggle(lib, l),
+    title: Text(l.name),
+  );
+
+  Set<int> _selectedIndices(Library lib, List<Label> list) => {
+    for (final (i, l) in list.indexed)
+      if (labelState([for (final n in widget.notes) lib.stateOf(n).labels], l.id) == true) i,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -85,7 +325,17 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
       for (final l in lib.labels)
         if (q.isEmpty || l.name.toLowerCase().contains(q)) l,
     ];
+    final byId = {for (final l in lib.labels) l.id: l};
+    final suggestedList = q.isNotEmpty
+        ? const <Label>[]
+        : [for (final id in widget.suggested) ?byId[id]];
+    final suggestedIds = {for (final l in suggestedList) l.id};
+    final restList = suggestedList.isEmpty ? shown : [for (final l in shown) if (!suggestedIds.contains(l.id)) l];
     final canCreate = typed.isNotEmpty && labelNamed(lib.labels, typed) == null;
+    Widget sectionHeader(String label) => Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
+      child: Text(label, style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -118,30 +368,23 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
             shrinkWrap: true,
             padding: const EdgeInsets.only(bottom: 8),
             children: [
-              SegmentedList(
-                selected: {
-                  for (final (i, l) in shown.indexed)
-                    if (labelState([for (final n in widget.notes) lib.stateOf(n).labels], l.id) == true) i,
-                },
-                children: [
-                  for (final l in shown)
-                    CheckboxListTile(
-                      controlAffinity: ListTileControlAffinity.leading,
-                      tristate: true,
-                      value: labelState([for (final n in widget.notes) lib.stateOf(n).labels], l.id),
-                      // a dash (some of the notes) checks it for all of them
-                      onChanged: (v) => _setLabel(
-                        ref,
-                        widget.notes,
-                        l.id,
-                        on: labelState([for (final n in widget.notes) lib.stateOf(n).labels], l.id) != true,
-                      ),
-                      title: Text(l.name),
-                    ),
-                  if (canCreate)
-                    ListTile(leading: const Icon(Icons.add), title: Text('Create "$typed"'), onTap: _create),
-                ],
-              ),
+              if (suggestedList.isNotEmpty) ...[
+                sectionHeader('Suggested'),
+                SegmentedList(
+                  selected: _selectedIndices(lib, suggestedList),
+                  children: [for (final l in suggestedList) _tile(lib, l)],
+                ),
+                if (restList.isNotEmpty) sectionHeader('All labels'),
+              ],
+              if (restList.isNotEmpty || canCreate)
+                SegmentedList(
+                  selected: _selectedIndices(lib, restList),
+                  children: [
+                    for (final l in restList) _tile(lib, l),
+                    if (canCreate)
+                      ListTile(leading: const Icon(Icons.add), title: Text('Create "$typed"'), onTap: _create),
+                  ],
+                ),
               if (shown.isEmpty && !canCreate)
                 Padding(
                   padding: const EdgeInsets.all(24),

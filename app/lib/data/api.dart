@@ -61,6 +61,13 @@ final class PresenceEvent extends StreamEvent {
   final bool gone;
 }
 
+/// The server suggested a label for one of this person's notes. Not in the
+/// log: it moves no cursor.
+final class SuggestionEvent extends StreamEvent {
+  const SuggestionEvent(this.suggestion) : super(0);
+  final LabelSuggestion suggestion;
+}
+
 /// A pending invite, as its inviter sees it.
 final class Invite {
   const Invite({required this.id, required this.email, required this.note, required this.role, required this.expires});
@@ -347,6 +354,26 @@ final class ChitApi {
     ((await _send('GET', '/api/chit/search?q=${Uri.encodeQueryComponent(query)}'))! as Map).cast(),
   );
 
+  /// Pending label suggestions for this account, and whether the server
+  /// offers them.
+  Future<SuggestionsState> suggestions() async =>
+      SuggestionsState.fromJson(((await _send('GET', '/api/chit/suggestions'))! as Map).cast());
+
+  /// Records what the user did with a label suggestion ("accepted" or
+  /// "dismissed"), and the [label] id chosen when accepted.
+  Future<void> answerSuggestion(String id, {required String status, String label = ''}) async {
+    await _send(
+      'POST',
+      '/api/chit/suggestions/$id',
+      body: {'status': status, if (label.isNotEmpty) 'label': label},
+    );
+  }
+
+  /// Turns label suggestions on or off for this account.
+  Future<void> setSuggestionsEnabled(bool enabled) async {
+    await _send('POST', '/api/chit/suggestions/settings', body: {'enabled': enabled});
+  }
+
   /// Where a preview's picture is: public, no token. [thumb] is "160x160"
   /// or "640x0".
   Uri previewImageUrl(LinkPreview p, {String? thumb}) =>
@@ -500,6 +527,9 @@ final class ChitApi {
             editing: j['editing'] == true,
             gone: j['gone'] == true,
           );
+        } else if (event == 'suggestion' && data.isNotEmpty) {
+          final j = (jsonDecode(data.toString()) as Map).cast<String, Object?>();
+          yield SuggestionEvent(LabelSuggestion.fromJson(j));
         } else if (seq != null) {
           yield CursorEvent(seq);
         }

@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/protocol.dart';
 import '../notifications.dart';
 import '../state/providers.dart';
 import 'expressive.dart';
+import 'feedback.dart';
 import 'haptics.dart';
 import 'layout.dart';
 import 'labels_ui.dart';
@@ -79,6 +81,7 @@ class _SettingsState extends ConsumerState<_Settings> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final session = ref.watch(sessionProvider).value;
+    final suggestions = ref.watch(suggestionsProvider).value ?? SuggestionsState.unavailable;
     final name = session?.user.display ?? '';
     final email = session?.user.email.trim() ?? '';
     final host = session == null ? '' : Uri.parse(session.server).host;
@@ -131,6 +134,21 @@ class _SettingsState extends ConsumerState<_Settings> {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => showEditLabels(context),
             ),
+            if (suggestions.available)
+              SwitchListTile(
+                secondary: const Icon(Icons.new_label_outlined),
+                title: const Text('Label suggestions'),
+                subtitle: const Text('Suggest a label for new notes'),
+                value: suggestions.enabled,
+                onChanged: (v) async {
+                  tick();
+                  try {
+                    await ref.read(engineProvider)?.setSuggestionsEnabled(v);
+                  } on Object {
+                    showMessage("Couldn't save that setting right now");
+                  }
+                },
+              ),
           ],
         ),
         if (notificationsSupported) ...[

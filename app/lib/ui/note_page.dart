@@ -661,6 +661,16 @@ class _NotePageState extends ConsumerState<NotePage> {
     final roomy = paneW >= 440;
     final reminder = !_exists ? _startReminder : (state.reminderDone ? null : reminderTime(state.reminder));
     final labels = _exists ? lib.labelsOf(_id) : lib.labels.where((l) => l.id == _defaults.label).toList();
+    final suggestion = !_exists || trashed || labels.isNotEmpty
+        ? null
+        : ref.watch(
+            suggestionsProvider.select((s) {
+              final st = s.value;
+              if (st == null || !st.available || !st.enabled) return null;
+              return st.byNote[_id];
+            }),
+          );
+    final suggestionName = suggestion?.resolveName(lib.labels);
     final links = linksIn(isList ? items.map((i) => i.text).join('\n') : (note?.body ?? _body.text));
 
     for (final it in items) {
@@ -1147,6 +1157,14 @@ class _NotePageState extends ConsumerState<NotePage> {
                                       ),
                                   ],
                                 ),
+                              ),
+                            if (suggestion != null && suggestionName != null)
+                              LabelSuggestionBar(
+                                labelName: suggestionName,
+                                isNew: suggestion.isNewFor(lib.labels),
+                                onAccept: () => acceptLabelSuggestion(ref, suggestion),
+                                onOther: () => unawaited(openSuggestionPicker(context, ref, suggestion)),
+                                onDismiss: () => dismissLabelSuggestion(ref, suggestion),
                               ),
                             // other files below the text, each a row
                             if (others.isNotEmpty) ...[

@@ -119,6 +119,7 @@ final class SyncEngine {
     await _sub?.cancel();
     nudge(); // wakes a sleeping loop, which then sees it is not running
     await _presence.close();
+    await _suggestions.close();
     await _status.close();
   }
 
@@ -238,6 +239,7 @@ final class SyncEngine {
           onOpen();
           _set(SyncPhase.online);
           unawaited(flush());
+          unawaited(_loadSuggestions());
         case ChangeEvent(:final seq, :final change):
           try {
             await onRemoteChange?.call(seq, change);
@@ -251,6 +253,8 @@ final class SyncEngine {
           cursor = seq;
         case PresenceEvent():
           _see(ev);
+        case SuggestionEvent(:final suggestion):
+          _seeSuggestion(suggestion);
       }
     }
     await apply();
@@ -290,6 +294,68 @@ final class SyncEngine {
     if (_present.isEmpty) return;
     _present.clear();
     if (!_presence.isClosed) _presence.add(presence);
+  }
+
+  // ---- label suggestions -------------------------------------------------------
+
+  SuggestionsState _suggestionsState = SuggestionsState.unavailable;
+  final _suggestions = StreamController<SuggestionsState>.broadcast();
+  int _suggestionsEpoch = 0;
+
+  SuggestionsState get suggestions => _suggestionsState;
+  Stream<SuggestionsState> get suggestionsStream => _suggestions.stream;
+
+  void _emitSuggestions(SuggestionsState next) {
+    _suggestionsState = next;
+    if (!_suggestions.isClosed) _suggestions.add(next);
+  }
+
+  Future<void> _loadSuggestions() async {
+    final epoch = _suggestionsEpoch;
+    try {
+      final fetched = await api.suggestions();
+      if (!_running || epoch != _suggestionsEpoch) return;
+      _emitSuggestions(fetched);
+    } on ApiError catch (e) {
+      if (e.status == 404 && _running && epoch == _suggestionsEpoch) {
+        _emitSuggestions(SuggestionsState.unavailable);
+      }
+    } catch (_) {
+      // offline or transient failure: keep whatever state we already have
+    }
+  }
+
+  void _seeSuggestion(LabelSuggestion s) {
+    if (_suggestionsState.available && !_suggestionsState.enabled) return;
+    _emitSuggestions(_suggestionsState.withSuggestion(s));
+  }
+
+  /// Removes [s] locally at once and sends the user's answer to the server.
+  /// If offline, the post is dropped: the label edit itself travels through
+  /// the outbox as normal ops.
+  Future<void> answerSuggestion(LabelSuggestion s, {required String status, String label = ''}) async {
+    _suggestionsEpoch++;
+    _emitSuggestions(_suggestionsState.withoutId(s.id));
+    try {
+      await api.answerSuggestion(s.id, status: status, label: label);
+    } catch (_) {
+      // tuning record only; never block or fail a label action
+    }
+  }
+
+  /// Turns label suggestions on or off on the server for this account.
+  Future<void> setSuggestionsEnabled(bool enabled) async {
+    final prev = _suggestionsState;
+    _suggestionsEpoch++;
+    _emitSuggestions(prev.withEnabled(enabled));
+    try {
+      await api.setSuggestionsEnabled(enabled);
+      if (enabled) unawaited(_loadSuggestions());
+    } catch (_) {
+      _suggestionsEpoch++;
+      _emitSuggestions(prev);
+      rethrow;
+    }
   }
 
   static String _reason(Object e) => switch (e) {

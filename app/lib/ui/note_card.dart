@@ -19,6 +19,7 @@ import 'note_colors.dart';
 import 'people.dart';
 import 'haptics.dart';
 import 'theme.dart';
+import 'labels_ui.dart';
 import 'links_ui.dart';
 import 'link_preview.dart';
 
@@ -42,6 +43,10 @@ class NoteCard extends ConsumerStatefulWidget {
     this.open = false,
     this.present = const [],
     this.foundBy,
+    this.suggestion,
+    this.onAcceptSuggestion,
+    this.onOtherSuggestion,
+    this.onDismissSuggestion,
   });
 
   /// The note and what goes with it. The card rebuilds only when this
@@ -88,6 +93,13 @@ class NoteCard extends ConsumerStatefulWidget {
   /// Why a search found this note, when nothing on the card says so (see
   /// [SearchAnswer.why]): a mark at the card's foot.
   final ({String label, String detail})? foundBy;
+
+  /// A pending label suggestion for this note, shown inline at the card's foot
+  /// when the note has no labels and isn't in selection mode.
+  final ({LabelSuggestion suggestion, String labelName, bool isNew})? suggestion;
+  final VoidCallback? onAcceptSuggestion;
+  final VoidCallback? onOtherSuggestion;
+  final VoidCallback? onDismissSuggestion;
 
   @override
   ConsumerState<NoteCard> createState() => _NoteCardState();
@@ -157,6 +169,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
     final more = (allDone ? items.length : open.length) - _itemsShown;
     final showDone = note.isList && done > 0 && !allDone; // the list says it when all are done
     final labels = view.labels;
+    final showSuggestion = !widget.selecting && labels.isEmpty && widget.suggestion != null;
     final hasFooter =
         widget.foundBy != null ||
         note.isSensitive ||
@@ -193,7 +206,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
           // content: title, then the text or the open items
           if (hasText)
             Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, hasFooter || preview != null ? 12 : 16),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, hasFooter || showSuggestion || preview != null ? 12 : 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -356,6 +369,29 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                             ],
                           ],
                         ),
+                      ),
+                    ],
+                  ),
+          ),
+          // inline label suggestion: shown where the note is, never a dialog
+          AnimatedSize(
+            duration: Durations.medium2,
+            curve: Easing.emphasizedDecelerate,
+            alignment: Alignment.topCenter,
+            child: !showSuggestion
+                ? const SizedBox(width: double.infinity)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Divider(height: 1, thickness: 1, color: rule),
+                      LabelSuggestionBar(
+                        labelName: widget.suggestion!.labelName,
+                        isNew: widget.suggestion!.isNew,
+                        ink: ink,
+                        compact: true,
+                        onAccept: widget.onAcceptSuggestion ?? () {},
+                        onOther: widget.onOtherSuggestion ?? () {},
+                        onDismiss: widget.onDismissSuggestion ?? () {},
                       ),
                     ],
                   ),
