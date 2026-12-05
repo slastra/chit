@@ -122,12 +122,14 @@ class LabelSuggestionBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final fg = ink ?? scheme.onSurface;
+    final fg = ink ?? (compact ? scheme.onSurface : scheme.onSecondaryContainer);
     final muted = fg.withValues(alpha: 0.72);
     // New-label offers appear more quietly than matches for existing labels.
     final promptColor = isNew ? muted : fg;
-    final pillBg = isNew ? Colors.transparent : fg.withValues(alpha: 0.12);
-    final pillBorder = isNew ? Border.all(color: fg.withValues(alpha: 0.28)) : null;
+    final pillBg = isNew ? Colors.transparent : fg.withValues(alpha: 0.14);
+    final pillShape = StadiumBorder(
+      side: isNew ? BorderSide(color: fg.withValues(alpha: 0.32)) : BorderSide.none,
+    );
     final icon = isNew ? Icons.new_label_outlined : Icons.label_outline;
     final acceptTip = isNew ? 'Create and apply "$labelName"' : 'Label as $labelName';
 
@@ -138,16 +140,17 @@ class LabelSuggestionBar extends StatelessWidget {
         label: acceptTip,
         child: Material(
           color: pillBg,
-          borderRadius: BorderRadius.circular(8),
+          shape: pillShape,
+          clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onAccept,
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              decoration: pillBorder == null
-                  ? null
-                  : BoxDecoration(border: pillBorder, borderRadius: BorderRadius.circular(8)),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              child: Icon(Icons.check, size: 16, color: promptColor),
+            customBorder: pillShape,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 32),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Icon(Icons.check, size: 16, color: promptColor),
+              ),
             ),
           ),
         ),
@@ -156,12 +159,23 @@ class LabelSuggestionBar extends StatelessWidget {
 
     Widget otherButton() => Tooltip(
       message: 'Choose another label',
-      child: InkWell(
-        onTap: onOther,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          child: Text('Other…', style: theme.textTheme.labelMedium?.copyWith(color: muted)),
+      child: Material(
+        type: MaterialType.transparency,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onOther,
+          customBorder: const StadiumBorder(),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: Center(
+              widthFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Text('Other…', style: theme.textTheme.labelMedium?.copyWith(color: muted)),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -171,12 +185,18 @@ class LabelSuggestionBar extends StatelessWidget {
       child: Semantics(
         button: true,
         label: 'Dismiss suggestion',
-        child: InkWell(
-          onTap: onDismiss,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: Icon(Icons.close, size: 16, color: muted),
+        child: Material(
+          type: MaterialType.transparency,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onDismiss,
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: 32,
+              height: 32,
+              child: Center(child: Icon(Icons.close, size: 16, color: muted)),
+            ),
           ),
         ),
       ),
@@ -184,7 +204,7 @@ class LabelSuggestionBar extends StatelessWidget {
 
     if (compact) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+        padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -204,7 +224,7 @@ class LabelSuggestionBar extends StatelessWidget {
                 dismissButton(),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Wrap(
               spacing: 4,
               runSpacing: 4,
@@ -216,32 +236,34 @@ class LabelSuggestionBar extends StatelessWidget {
       );
     }
 
-    return Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 18, color: muted),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _prompt,
-              style: theme.textTheme.bodyMedium?.copyWith(color: promptColor),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: scheme.secondaryContainer,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _prompt,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: promptColor),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              acceptButton(),
+              const SizedBox(width: 4),
+              otherButton(),
+              dismissButton(),
+            ],
           ),
-          const SizedBox(width: 8),
-          acceptButton(),
-          const SizedBox(width: 4),
-          otherButton(),
-          const SizedBox(width: 2),
-          dismissButton(),
-        ],
+        ),
       ),
     );
   }
@@ -333,8 +355,8 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
     final restList = suggestedList.isEmpty ? shown : [for (final l in shown) if (!suggestedIds.contains(l.id)) l];
     final canCreate = typed.isNotEmpty && labelNamed(lib.labels, typed) == null;
     Widget sectionHeader(String label) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 4),
-      child: Text(label, style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 6),
+      child: Text(label, style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary)),
     );
     return Column(
       mainAxisSize: MainAxisSize.min,

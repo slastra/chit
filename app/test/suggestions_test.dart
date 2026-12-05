@@ -242,6 +242,10 @@ void main() {
       expect(find.text('Label as Recipes?'), findsOneWidget);
       expect(find.text('New label "Travel"?'), findsOneWidget);
 
+      // Expressive pill buttons meet compact 32dp minimum hit targets.
+      expect(tester.getSize(find.byTooltip('Label as Recipes')).height, greaterThanOrEqualTo(32));
+      expect(tester.getSize(find.byTooltip('Dismiss suggestion').first).height, greaterThanOrEqualTo(32));
+
       await tester.tap(find.byTooltip('Label as Recipes'));
       await tester.tap(find.text('Other…').first);
       await tester.tap(find.byTooltip('Dismiss suggestion').first);
@@ -371,6 +375,14 @@ void main() {
       expect(finder, findsOneWidget);
       final tile = tester.widget<SwitchListTile>(finder);
       expect(tile.value, isTrue);
+
+      // Labels and Label suggestions sit in distinct semantics containers.
+      final semantics = tester.ensureSemantics();
+      final labelsNode = tester.getSemantics(find.text('Labels'));
+      final toggleNode = tester.getSemantics(find.text('Label suggestions'));
+      expect(toggleNode.parent, isNot(equals(labelsNode)));
+      expect(labelsNode, isNot(equals(toggleNode)));
+      semantics.dispose();
     });
 
     testWidgets('NoteCard shows inline suggestion when unlabeled and hides it during selection', (tester) async {

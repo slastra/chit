@@ -890,29 +890,32 @@ class _SegmentedRowState extends State<_SegmentedRow> {
     final morph = _pressed || widget.selected;
     final targetTop = morph ? 12.0 : (widget.first ? 16.0 : 4.0);
     final targetBottom = morph ? 12.0 : (widget.last ? 16.0 : 4.0);
-    return Listener(
-      onPointerDown: (_) => _setPressed(true),
-      onPointerUp: (_) => _setPressed(false),
-      onPointerCancel: (_) => _setPressed(false),
-      child: SpringValue(
-        target: targetTop,
-        spring: Springs.expressiveFastSpatial,
-        builder: (context, top) => SpringValue(
-          target: targetBottom,
+    return Semantics(
+      container: true,
+      child: Listener(
+        onPointerDown: (_) => _setPressed(true),
+        onPointerUp: (_) => _setPressed(false),
+        onPointerCancel: (_) => _setPressed(false),
+        child: SpringValue(
+          target: targetTop,
           spring: Springs.expressiveFastSpatial,
-          builder: (context, bottom) => SpringValue(
-            target: widget.selected ? 1 : 0,
-            spring: Springs.expressiveFastEffects,
-            builder: (context, t) => Material(
-              color: Color.lerp(widget.color, scheme.secondaryContainer, t.clamp(0.0, 1.0)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(
-                  top: Radius.circular(top.clamp(0.0, 28.0)),
-                  bottom: Radius.circular(bottom.clamp(0.0, 28.0)),
+          builder: (context, top) => SpringValue(
+            target: targetBottom,
+            spring: Springs.expressiveFastSpatial,
+            builder: (context, bottom) => SpringValue(
+              target: widget.selected ? 1 : 0,
+              spring: Springs.expressiveFastEffects,
+              builder: (context, t) => Material(
+                color: Color.lerp(widget.color, scheme.secondaryContainer, t.clamp(0.0, 1.0)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(top.clamp(0.0, 28.0)),
+                    bottom: Radius.circular(bottom.clamp(0.0, 28.0)),
+                  ),
                 ),
+                clipBehavior: Clip.antiAlias,
+                child: widget.child,
               ),
-              clipBehavior: Clip.antiAlias,
-              child: widget.child,
             ),
           ),
         ),
