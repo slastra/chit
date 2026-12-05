@@ -288,6 +288,52 @@ A browser can't read another site's meta tags, so the server reads them.
 - Previews are never part of a note or the feed. Clients ask when they show a link and keep
   the answer themselves; without one they show the plain link.
 
+## Search
+
+`GET /api/chit/search?q=…` (signed in) answers the caller's notes that match, best first,
+as a `SearchResponse`:
+
+```json
+{"results": [
+   {"note_id": "…", "score": 3.1, "trashed": false,
+    "matches": [{"source": "items", "snippet": "…oat milk…"}]}
+ ],
+ "mode": "lexical", "degraded": false, "missing": ["semantic"]}
+```
+
+- **What is searched.** The server keeps a keyword index (`notes_fts`, SQLite FTS5) with
+  one row per note: its title, body and items (checked or not), and what the server has
+  read out of its links and files (`link`, `ocr`, `caption`, `transcript`; empty until
+  that is built). A match names the `source` it was found in and carries a `snippet`.
+- **How words match.** Every word of the query must be somewhere on the note, in any
+  source. A word's last letters may be missing ("groc" finds groceries) and endings are
+  folded ("clinics" finds clinic). A word in a title counts for more than one in a body.
+  Nothing typed is read as query syntax.
+- **Who sees what.** The notes the caller owns or is a member of, viewer or editor: the
+  feed's rule, asked when the query runs and never stored in the index. Someone who loses
+  a note stops finding it at once.
+- **Trashed notes come back flagged** (`trashed`), not left out, and archived ones are
+  not marked at all (archiving is each person's own). A client already holds every note
+  it can see and knows which shelf it is showing, so it lays the answer over that shelf.
+  For the same reason the answer is every match, up to 200, rather than a page. A result
+  for a note the client does not hold yet is skipped.
+- **Deleted notes, items and files** leave the index in the transaction that deletes
+  them.
+- **The index is derived and never synced.** It is updated in the same transaction as the
+  op that changed a note, so it is never behind. An edit that changes no words (a color, a
+  checkbox) writes nothing. Emptied, or built by an older version of the server, it is
+  filled again when the server starts.
+- **`mode`** says who answered and how: `hybrid` (the server, by keyword and by meaning),
+  `lexical` (the server, by keyword only) or `local` (the device's own copy; see below).
+  **`degraded`** is true when the answer covers less than this server's search normally
+  does, with `degraded_reason`, and **`missing`** lists the sources that were not searched.
+  A server that searches by keyword only answers `lexical` and is not degraded.
+- **Offline, a client searches its own copy** (titles, bodies, items and label names) and
+  presents that as the same shape: `mode: "local"`, `degraded: true`,
+  `degraded_reason: "offline"`. The app says so where the results are shown.
+- **Sensitive notes are searched like any other.** Their words are already on the server,
+  and the keyword index never leaves it.
+
 ## Notifications
 
 There is no push service: no FCM, no ntfy.

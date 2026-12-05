@@ -80,7 +80,10 @@ func attach(app core.App, me *core.Record, device, noteID, id string, f *filesys
 			scope: "note", note: noteID, kind: protocol.KindRecord, collection: protocol.Attachments,
 			record: id, value: wireRecord(rec), by: me.Id, device: device,
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return noteTouched(tx, noteID)
 	})
 	return &out, seq, err
 }

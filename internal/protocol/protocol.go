@@ -289,3 +289,54 @@ type LinkPreview struct {
 	ImageWidth  int    `json:"imageWidth,omitempty"`
 	ImageHeight int    `json:"imageHeight,omitempty"`
 }
+
+// Search. GET /api/chit/search?q=… answers a SearchResponse.
+
+// Where a search was answered, in SearchResponse.Mode.
+const (
+	SearchHybrid  = "hybrid"  // the server: keywords and meaning together
+	SearchLexical = "lexical" // the server: keywords only
+	SearchLocal   = "local"   // this device's own copy, when the server can't be reached
+)
+
+// What a match was found in (SearchMatch.Source), and what a degraded
+// answer names as not searched (SearchResponse.Missing).
+const (
+	SourceTitle      = "title"
+	SourceBody       = "body"
+	SourceItems      = "items"
+	SourceLink       = "link"       // a linked page's title and description
+	SourceOCR        = "ocr"        // words in a picture or a drawing
+	SourceCaption    = "caption"    // what a picture or a video shows
+	SourceTranscript = "transcript" // what is said in a video or a recording
+	SourceSemantic   = "semantic"   // close in meaning, no shared word needed
+)
+
+// SearchResponse is one answer to a search, whoever gave it: the server, or
+// a device searching its own copy. Degraded says the answer covers less
+// than this server's search normally does, Missing what it did not look in.
+type SearchResponse struct {
+	Results        []SearchResult `json:"results"`
+	Mode           string         `json:"mode"`
+	Degraded       bool           `json:"degraded"`
+	DegradedReason string         `json:"degraded_reason,omitempty"`
+	Missing        []string       `json:"missing"`
+}
+
+// SearchResult is one note that matched, best first. Trashed notes come
+// back flagged rather than left out: the client knows which shelf it is
+// showing.
+type SearchResult struct {
+	Note    string        `json:"note_id"`
+	Score   float64       `json:"score"`
+	Trashed bool          `json:"trashed,omitempty"`
+	Matches []SearchMatch `json:"matches"`
+}
+
+// SearchMatch is one place a note matched. Attachment names the file, when
+// the match is in one.
+type SearchMatch struct {
+	Source     string `json:"source"`
+	Snippet    string `json:"snippet,omitempty"`
+	Attachment string `json:"attachment,omitempty"`
+}

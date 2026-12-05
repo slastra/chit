@@ -155,10 +155,14 @@ func groupOps(ops []protocol.Op) []*group {
 func applyOps(app core.App, me *core.Record, device string, ops []protocol.Op, now time.Time) (*protocol.OpsResponse, error) {
 	resp := &protocol.OpsResponse{Results: make([]protocol.OpResult, len(ops))}
 	err := app.RunInTransaction(func(tx core.App) error {
+		changed := touched{}
 		for _, g := range groupOps(ops) {
-			if err := applyGroup(tx, me, device, ops, g, now, resp.Results); err != nil {
+			if err := applyGroup(tx, me, device, ops, g, now, resp.Results, changed); err != nil {
 				return err
 			}
+		}
+		if err := changed.done(tx); err != nil {
+			return err
 		}
 		var err error
 		resp.Seq, err = head(tx)
@@ -175,7 +179,7 @@ func reject(results []protocol.OpResult, idx []int, msg string) {
 
 // applyGroup returns an error only for storage failures; anything the client
 // got wrong lands in results.
-func applyGroup(tx core.App, me *core.Record, device string, ops []protocol.Op, g *group, now time.Time, results []protocol.OpResult) error {
+func applyGroup(tx core.App, me *core.Record, device string, ops []protocol.Op, g *group, now time.Time, results []protocol.OpResult, changed touched) error {
 	spec, ok := specs[g.collection]
 	if !ok {
 		reject(results, g.idx, fmt.Sprintf("collection %q is not writable", g.collection))
@@ -309,6 +313,9 @@ func applyGroup(tx core.App, me *core.Record, device string, ops []protocol.Op, 
 	scope, reader := "note", ""
 	if g.collection == protocol.Labels || g.collection == protocol.NoteState {
 		scope, reader = "user", me.Id
+	} else {
+		// the note itself, an item or a file on it: shared content changed
+		changed.add(noteID)
 	}
 	if created {
 		if _, err := appendChange(tx, entry{
