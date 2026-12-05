@@ -8,6 +8,7 @@
 /// - the segmented list and the segmented menu
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointerDeviceKind;
 
@@ -96,6 +97,53 @@ class _LoadingIndicatorState extends State<LoadingIndicator> with SingleTickerPr
 }
 
 // ---- wavy progress -----------------------------------------------------------
+
+/// The loading indicator for a wait that may be over at once (a file
+/// already on the device): nothing for its first quarter second, then
+/// fading in, so a quick wait shows no flash of it.
+class SoonLoadingIndicator extends StatefulWidget {
+  const SoonLoadingIndicator({super.key, this.size = 48, this.contained = false});
+  final double size;
+  final bool contained;
+
+  @override
+  State<SoonLoadingIndicator> createState() => _SoonLoadingIndicatorState();
+}
+
+class _SoonLoadingIndicatorState extends State<SoonLoadingIndicator> {
+  bool _shown = false;
+  late final Timer _soon;
+
+  @override
+  void initState() {
+    super.initState();
+    _soon = Timer(const Duration(milliseconds: 250), () => setState(() => _shown = true));
+  }
+
+  @override
+  void dispose() {
+    _soon.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: _shown ? 1 : 0,
+    duration: Durations.short4,
+    child: LoadingIndicator(size: widget.size, contained: widget.contained),
+  );
+}
+
+/// How a control trades places with another (a play button with a loading
+/// indicator, an upload's ring with its check): fading, and growing from
+/// 80% on the way in. For an [AnimatedSwitcher].
+Widget popIn(Widget child, Animation<double> animation) => FadeTransition(
+  opacity: animation,
+  child: ScaleTransition(
+    scale: Tween(begin: 0.8, end: 1.0).animate(CurvedAnimation(parent: animation, curve: Easing.emphasizedDecelerate)),
+    child: child,
+  ),
+);
 
 /// Expressive's wave: 3dp either side of the line, a crest every 40dp.
 const waveAmplitude = 3.0;

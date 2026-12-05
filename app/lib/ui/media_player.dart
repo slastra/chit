@@ -22,7 +22,7 @@ ButtonStyle iconButtonSize(double container, double icon) => IconButton.styleFro
 
 /// How far the player is through what it plays, 0 to 1, as it changes.
 class _Progress extends StatelessWidget {
-  const _Progress({required this.player, required this.builder});
+  const _Progress({super.key, required this.player, required this.builder});
   final mk.Player player;
   final Widget Function(BuildContext context, Duration at, Duration total) builder;
 
@@ -316,23 +316,35 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
       key: const ValueKey('playing'),
       fit: StackFit.expand,
       children: [
-        // while it is fetched, the loading indicator where the play
-        // button was: a play button there reads as a missed tap, and has
-        // nothing to play yet
-        ValueListenableBuilder(
-          valueListenable: deck.loading,
-          builder: (context, loading, _) => loading != null
-              ? const IgnorePointer(child: Center(child: LoadingIndicator(contained: true)))
-              : playing
-              ? const SizedBox.shrink()
-              : Center(
-                  child: IconButton.filled(
-                    tooltip: 'Play',
-                    style: iconButtonSize(56, 24),
-                    onPressed: () => togglePlayback(ref, a),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                  ),
-                ),
+        // while it is fetched and until the picture is up, the loading
+        // indicator where the play button was (a play button there reads
+        // as a missed tap, and has nothing to play yet); it only shows
+        // for a wait long enough to notice, and the two trade places
+        ListenableBuilder(
+          listenable: Listenable.merge([deck.loading, deck.framed]),
+          builder: (context, _) {
+            final busy = deck.loading.value != null || (playing && !deck.framed.value);
+            return AnimatedSwitcher(
+              duration: Durations.medium1,
+              transitionBuilder: popIn,
+              child: busy
+                  ? const IgnorePointer(
+                      key: ValueKey('busy'),
+                      child: Center(child: SoonLoadingIndicator(contained: true)),
+                    )
+                  : playing
+                  ? const SizedBox.shrink(key: ValueKey('playing'))
+                  : Center(
+                      key: const ValueKey('paused'),
+                      child: IconButton.filled(
+                        tooltip: 'Play',
+                        style: iconButtonSize(56, 24),
+                        onPressed: () => togglePlayback(ref, a),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                      ),
+                    ),
+            );
+          },
         ),
         // bottom end, clear of the card's selection check, on a scrim
         // so it shows over any picture
@@ -346,33 +358,50 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
             icon: const Icon(Icons.fullscreen),
           ),
         ),
-        // white on the picture: the scheme's primary is black on the
-        // web's light theme, and would vanish on a dark frame
-        ValueListenableBuilder(
-          valueListenable: deck.loading,
-          builder: (context, loading, _) => Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: loading != null
-                ? LinearProgressIndicator(
-                    value: loading == 0 ? null : loading,
-                    minHeight: 4,
-                    color: Colors.white,
-                    backgroundColor: Colors.white24,
-                  )
-                : _Progress(
-                    player: deck.player,
-                    builder: (context, at, total) {
-                      final ms = total.inMilliseconds;
-                      return LinearProgressIndicator(
-                        value: ms == 0 ? 0 : (at.inMilliseconds / ms).clamp(0.0, 1.0),
-                        minHeight: 4,
-                        color: Colors.white,
-                        backgroundColor: Colors.white24,
-                      );
-                    },
-                  ),
+        // the foot: while the file comes down, how much of it has (a
+        // softer white, and gliding rather than stepping between the
+        // reports), then what has played. White on the picture: the
+        // scheme's primary is black on the web's light theme, and would
+        // vanish on a dark frame
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ValueListenableBuilder(
+            valueListenable: deck.loading,
+            builder: (context, loading, _) => AnimatedSwitcher(
+              duration: Durations.medium1,
+              child: loading != null
+                  ? KeyedSubtree(
+                      key: const ValueKey('fetching'),
+                      child: loading == 0
+                          ? const SizedBox(height: 4)
+                          : TweenAnimationBuilder(
+                              tween: Tween(begin: 0.0, end: loading),
+                              duration: Durations.medium2,
+                              curve: Easing.standard,
+                              builder: (context, v, _) => LinearProgressIndicator(
+                                value: v,
+                                minHeight: 4,
+                                color: Colors.white70,
+                                backgroundColor: Colors.white24,
+                              ),
+                            ),
+                    )
+                  : _Progress(
+                      key: const ValueKey('played'),
+                      player: deck.player,
+                      builder: (context, at, total) {
+                        final ms = total.inMilliseconds;
+                        return LinearProgressIndicator(
+                          value: ms == 0 ? 0 : (at.inMilliseconds / ms).clamp(0.0, 1.0),
+                          minHeight: 4,
+                          color: Colors.white,
+                          backgroundColor: Colors.white24,
+                        );
+                      },
+                    ),
+            ),
           ),
         ),
       ],
@@ -507,16 +536,24 @@ class _VideoViewState extends ConsumerState<VideoView> {
                                 ),
                                 // while it is fetched, the loading indicator
                                 // in the play button's place
-                                ValueListenableBuilder(
-                                  valueListenable: deck.loading,
-                                  builder: (context, loading, _) => mine && loading != null
-                                      ? const LoadingIndicator(size: 96, contained: true)
-                                      : IconButton.filled(
-                                          tooltip: playing ? 'Pause' : 'Play',
-                                          style: iconButtonSize(96, 32),
-                                          onPressed: () => togglePlayback(ref, a),
-                                          icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                                        ),
+                                ListenableBuilder(
+                                  listenable: Listenable.merge([deck.loading, deck.framed]),
+                                  builder: (context, _) => SizedBox.square(
+                                    dimension: 96,
+                                    child: AnimatedSwitcher(
+                                      duration: Durations.medium1,
+                                      transitionBuilder: popIn,
+                                      child: mine && (deck.loading.value != null || (playing && !deck.framed.value))
+                                          ? const SoonLoadingIndicator(key: ValueKey('busy'), size: 96, contained: true)
+                                          : IconButton.filled(
+                                              key: const ValueKey('button'),
+                                              tooltip: playing ? 'Pause' : 'Play',
+                                              style: iconButtonSize(96, 32),
+                                              onPressed: () => togglePlayback(ref, a),
+                                              icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                                            ),
+                                    ),
+                                  ),
                                 ),
                                 IconButton(
                                   tooltip: 'Forward 10 seconds',

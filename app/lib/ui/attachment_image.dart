@@ -13,6 +13,7 @@ import '../core/protocol.dart';
 import '../data/local_files.dart' as files;
 import '../data/media.dart';
 import '../state/providers.dart';
+import 'expressive.dart' show popIn;
 import 'file_row.dart';
 import 'theme.dart';
 
@@ -49,6 +50,7 @@ class AttachmentImage extends ConsumerStatefulWidget {
 
 class _AttachmentImageState extends ConsumerState<AttachmentImage> {
   Future<ImageProvider?>? _image;
+  ImageProvider? _last;
   String _key = '';
 
   Future<ImageProvider?> _resolve(Media media) async {
@@ -81,6 +83,8 @@ class _AttachmentImageState extends ConsumerState<AttachmentImage> {
     final a = widget.attachment;
     final key = '${a.id}/${a.pending}/${widget.thumb}/${widget.poster ? a.poster : ''}';
     if (media != null && key != _key) {
+      // another attachment's picture is never the one to hold up
+      if (!_key.startsWith('${a.id}/')) _last = null;
       _key = key;
       _image = _resolve(media);
     }
@@ -95,7 +99,11 @@ class _AttachmentImageState extends ConsumerState<AttachmentImage> {
     return FutureBuilder(
       future: _image,
       builder: (context, snap) {
-        final image = snap.data;
+        // while a new source is found (an upload landed, and the picture
+        // moves from this device's copy to the server's), the last one
+        // stays up rather than the placeholder flashing between
+        final image = snap.data ?? (snap.connectionState == ConnectionState.done ? null : _last);
+        if (snap.data != null) _last = snap.data;
         if (snap.hasError) return placeholder(broken: true);
         if (image == null) return placeholder();
         // decoded at about the size it is drawn, not the file's: a phone
@@ -131,7 +139,7 @@ class _AttachmentImageState extends ConsumerState<AttachmentImage> {
 
 /// A file still uploading: a ring that fills as it goes, or a waiting mark
 /// while it cannot start (offline, or its note is still on its way).
-class UploadMark extends ConsumerWidget {
+class UploadMark extends ConsumerStatefulWidget {
   const UploadMark(this.attachment, {super.key, this.size = 20, this.onImage = false});
   final Attachment attachment;
   final double size;
@@ -140,26 +148,91 @@ class UploadMark extends ConsumerWidget {
   final bool onImage;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!attachment.pending) return const SizedBox.shrink();
+  ConsumerState<UploadMark> createState() => _UploadMarkState();
+}
+
+class _UploadMarkState extends ConsumerState<UploadMark> {
+  /// Just landed: a check shows for a moment before the mark goes.
+  bool _landed = false;
+  Timer? _settle;
+
+  @override
+  void didUpdateWidget(UploadMark old) {
+    super.didUpdateWidget(old);
+    if (old.attachment.pending && !widget.attachment.pending && old.attachment.id == widget.attachment.id) {
+      _landed = true;
+      _settle?.cancel();
+      _settle = Timer(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _landed = false);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _settle?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.attachment;
+    final size = widget.size;
+    final onImage = widget.onImage;
     final scheme = Theme.of(context).colorScheme;
-    final progress = ref.watch(uploadProgressProvider.select((m) => m.value?[attachment.id]));
+    final progress = a.pending ? ref.watch(uploadProgressProvider.select((m) => m.value?[a.id])) : null;
     final ink = onImage ? Colors.white : scheme.primary;
-    final mark = progress == null
-        ? Icon(Icons.cloud_upload_outlined, size: size, color: onImage ? Colors.white : scheme.onSurfaceVariant)
-        : SizedBox.square(
-            dimension: size,
-            child: CircularProgressIndicator(value: progress, strokeWidth: 2.5, color: ink),
-          );
-    final label = Attachment.uploadStatus(progress);
-    return Tooltip(
-      message: label,
-      child: onImage
-          ? DecoratedBox(
-              decoration: const BoxDecoration(color: Color(0x66000000), shape: BoxShape.circle),
-              child: Padding(padding: const EdgeInsets.all(6), child: mark),
-            )
-          : mark,
+    final quiet = onImage ? Colors.white : scheme.onSurfaceVariant;
+
+    Widget? mark;
+    String? label;
+    if (a.pending && progress == null) {
+      mark = Icon(Icons.cloud_upload_outlined, key: const ValueKey('queued'), size: size, color: quiet);
+      label = Attachment.uploadStatus(null);
+    } else if (a.pending) {
+      // the ring glides between the reports rather than stepping
+      mark = SizedBox.square(
+        key: const ValueKey('sending'),
+        dimension: size,
+        child: TweenAnimationBuilder(
+          tween: Tween(begin: 0.0, end: progress),
+          duration: Durations.medium2,
+          curve: Easing.standard,
+          builder: (context, v, _) => CircularProgressIndicator(
+            value: v,
+            strokeWidth: 2.5,
+            strokeCap: StrokeCap.round,
+            color: ink,
+            backgroundColor: ink.withValues(alpha: 0.25),
+          ),
+        ),
+      );
+      label = Attachment.uploadStatus(progress);
+    } else if (_landed) {
+      mark = Icon(Icons.cloud_done_outlined, key: const ValueKey('landed'), size: size, color: ink);
+      label = 'Uploaded';
+    }
+
+    // queued, sending, landed and gone trade places, the scrim with them
+    return AnimatedSize(
+      duration: Durations.medium1,
+      curve: Easing.standard,
+      child: AnimatedSwitcher(
+        duration: Durations.medium1,
+        transitionBuilder: popIn,
+        child: mark == null
+            ? const SizedBox.shrink(key: ValueKey('none'))
+            : Tooltip(
+                key: mark.key,
+                message: label!,
+                child: onImage
+                    ? DecoratedBox(
+                        decoration: const BoxDecoration(color: Color(0x66000000), shape: BoxShape.circle),
+                        child: Padding(padding: const EdgeInsets.all(6), child: mark),
+                      )
+                    : mark,
+              ),
+      ),
     );
   }
 }
