@@ -130,7 +130,10 @@ type scopedEmbedder struct {
 }
 
 func (s *scopedEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
-	return s.or.Embed(WithUsageContext(ctx, s.kind, s.priority, "", ""), texts)
+	if _, ok := ctx.Value(usageMetaKey{}).(usageMeta); !ok {
+		ctx = WithUsageContext(ctx, s.kind, s.priority, "", "")
+	}
+	return s.or.Embed(ctx, texts)
 }
 
 // providerPrefs enforces zero data retention on every OpenRouter request.

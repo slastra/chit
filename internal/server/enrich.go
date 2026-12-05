@@ -48,6 +48,12 @@ func startEnrichWorker(app core.App, b *Broker) *enrichRuntime {
 	ledger := enrich.NewLedger(app.DB(), enrich.DefaultBudgetConfig())
 	ai := enrich.NewOpenRouter(enrich.ConfigFromEnv(), ledger)
 	rt := &enrichRuntime{app: app, broker: b, ai: ai, ledger: ledger}
+	if ai.Enabled() && b != nil {
+		b.SetEmbedders(
+			ai.EmbedderFor(enrich.UsageIndexEmbed, enrich.PriorityLive),
+			ai.EmbedderFor(enrich.UsageSearchEmbed, enrich.PriorityLive),
+		)
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	app.OnTerminate().BindFunc(func(e *core.TerminateEvent) error {
@@ -165,7 +171,7 @@ func scanAndBlockNote(app core.App, b *Broker, noteID string) (bool, error) {
 	return true, err
 }
 
-func (r *enrichRuntime) handleIndex(_ context.Context, j *enrich.Job) error {
+func (r *enrichRuntime) handleIndex(ctx context.Context, j *enrich.Job) error {
 	blocked, err := scanAndBlockNote(r.app, r.broker, j.TargetID)
 	if err != nil || blocked {
 		return err
@@ -189,7 +195,7 @@ func (r *enrichRuntime) handleIndex(_ context.Context, j *enrich.Job) error {
 		}
 	} else if len(links) == 0 && note.GetString("link_text") != "" {
 		// All links were removed from the note: clear stale link_text.
-		return r.app.RunInTransaction(func(tx core.App) error {
+		if err := r.app.RunInTransaction(func(tx core.App) error {
 			n, err := tx.FindRecordById(protocol.Notes, j.TargetID)
 			if err != nil {
 				return nil
@@ -202,7 +208,18 @@ func (r *enrichRuntime) handleIndex(_ context.Context, j *enrich.Job) error {
 				return err
 			}
 			return search.Reindex(tx, j.TargetID)
-		})
+		}); err != nil {
+			return err
+		}
+	}
+	if r.broker != nil {
+		ectx := enrich.WithUsageContext(ctx, enrich.UsageIndexEmbed, j.Priority, j.TargetID, "")
+		if err := r.broker.embedNote(ectx, r.app, j.TargetID); err != nil {
+			if errors.Is(err, enrich.ErrBudget) {
+				return nil // pause quietly; backfill picks it up when budget resets
+			}
+			return err
+		}
 	}
 	return nil
 }
@@ -250,7 +267,7 @@ func (r *enrichRuntime) handleLinks(ctx context.Context, j *enrich.Job) error {
 	}
 	linkText := strings.Join(parts, "\n")
 
-	return r.app.RunInTransaction(func(tx core.App) error {
+	err = r.app.RunInTransaction(func(tx core.App) error {
 		n, err := tx.FindRecordById(protocol.Notes, j.TargetID)
 		if err != nil || n.GetBool("deleted") || !enrich.MayLeave(n) {
 			return nil
@@ -262,8 +279,15 @@ func (r *enrichRuntime) handleLinks(ctx context.Context, j *enrich.Job) error {
 		if err := tx.Save(n); err != nil {
 			return err
 		}
-		return search.Reindex(tx, j.TargetID)
+		if err := search.Reindex(tx, j.TargetID); err != nil {
+			return err
+		}
+		return enrich.Enqueue(tx.DB(), enrich.KindIndex, j.TargetID, j.Priority, time.Now())
 	})
+	if err == nil && r.worker != nil {
+		r.worker.Notify()
+	}
+	return err
 }
 
 func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
@@ -365,7 +389,7 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 		return err
 	}
 
-	return r.app.RunInTransaction(func(tx core.App) error {
+	err = r.app.RunInTransaction(func(tx core.App) error {
 		n, err := tx.FindRecordById(protocol.Notes, noteID)
 		if err != nil || n.GetBool("deleted") || !enrich.MayLeave(n) {
 			return nil
@@ -383,8 +407,15 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 		if err := tx.Save(a); err != nil {
 			return err
 		}
-		return search.Reindex(tx, noteID)
+		if err := search.Reindex(tx, noteID); err != nil {
+			return err
+		}
+		return enrich.Enqueue(tx.DB(), enrich.KindIndex, noteID, j.Priority, time.Now())
 	})
+	if err == nil && r.worker != nil {
+		r.worker.Notify()
+	}
+	return err
 }
 
 // backfill discovers un-enriched (or older enrichVersion) notes and

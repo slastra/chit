@@ -171,3 +171,100 @@ func TestMediaEnrichmentOCRLineageAndLayer3Purge(t *testing.T) {
 		t.Fatalf("Layer 3 note should remain findable by own title: %v", got)
 	}
 }
+
+func TestMediaEnrichmentFeedsHybridVectorSearch(t *testing.T) {
+	e := newEnv(t)
+
+	// Fake OpenRouter server answering both /chat/completions and /embeddings
+	// with 1536-dim vectors aligned on dimension 0 for veterinary topics.
+	vecOf := func(s string) []float32 {
+		v := make([]float32, 1536)
+		if bytes.Contains([]byte(s), []byte("Happy Paws")) || bytes.Contains([]byte(s), []byte("dog")) {
+			v[0] = 1.0
+		} else {
+			v[1] = 1.0
+		}
+		return v
+	}
+	orSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/chat/completions":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"choices": []map[string]any{{
+					"message": map[string]any{
+						"content": `{"ocr":"Happy Paws Clinic $185","caption":"Vet invoice","transcript":"","contains_sensitive_data":false}`,
+					},
+				}},
+				"usage": map[string]any{"prompt_tokens": 200, "completion_tokens": 25, "cost": 0.00003},
+			})
+		case "/embeddings":
+			var req struct {
+				Input []string `json:"input"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			data := make([]map[string]any, len(req.Input))
+			for i, s := range req.Input {
+				data[i] = map[string]any{"index": i, "embedding": vecOf(s)}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data":  data,
+				"usage": map[string]any{"prompt_tokens": 20, "cost": 0.000001},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer orSrv.Close()
+
+	b := NewBroker()
+	ledger := enrich.NewLedger(e.app.DB(), enrich.DefaultBudgetConfig())
+	ai := enrich.NewOpenRouter(enrich.OpenRouterConfig{
+		APIKey:  "test-key",
+		BaseURL: orSrv.URL,
+		Client:  orSrv.Client(),
+	}, ledger)
+	b.SetEmbedders(
+		ai.EmbedderFor(enrich.UsageIndexEmbed, enrich.PriorityLive),
+		ai.EmbedderFor(enrich.UsageSearchEmbed, enrich.PriorityLive),
+	)
+	rt := &enrichRuntime{app: e.app, broker: b, ai: ai, ledger: ledger}
+
+	owner := e.user("shaun")
+	shaun := e.device(owner, "desk")
+	noteID := shaun.newNote("Receipt", "Paid by card")
+	attID := newID()
+	f, _ := filesystem.NewFileFromBytes(tinyPNG(t), "invoice.png")
+	if _, _, err := attach(e.app, owner, shaun.id, noteID, attID, f); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Media worker extracts OCR -> reindexes FTS5 -> enqueues KindIndex.
+	if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: attID}); err != nil {
+		t.Fatal(err)
+	}
+	// 2. Index worker scans & embeds enriched note into notes_vec.
+	if err := rt.handleIndex(context.Background(), &enrich.Job{Kind: enrich.KindIndex, TargetID: noteID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3. Semantic query ("dog doctor") shares zero words with the note, yet
+	// hybrid search finds it via the vector made from the photo's OCR text!
+	resp, err := b.searchFor(context.Background(), e.app, owner.Id, "dog doctor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Mode != protocol.SearchHybrid || resp.Degraded {
+		t.Fatalf("mode=%q degraded=%v, want hybrid/false", resp.Mode, resp.Degraded)
+	}
+	if len(resp.Results) != 1 || resp.Results[0].Note != noteID {
+		t.Fatalf("hybrid semantic search = %+v, want [%s]", resp.Results, noteID)
+	}
+
+	// 4. Locking the note as sensitive drops its vector from notes_vec.
+	shaun.mustApply(op(protocol.Notes, noteID, "sensitive", protocol.SensitiveUser, shaun.clock.Now()))
+	var vecRows int
+	if err := e.app.DB().NewQuery("SELECT count(*) FROM notes_vec WHERE note_id = {:id}").
+		Bind(map[string]any{"id": noteID}).Row(&vecRows); err != nil || vecRows != 0 {
+		t.Fatalf("sensitive note kept vector row: count=%d err=%v", vecRows, err)
+	}
+}
