@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -81,6 +82,9 @@ func attach(app core.App, me *core.Record, device, noteID, id string, f *filesys
 			record: id, value: wireRecord(rec), by: me.Id, device: device,
 		})
 		if err != nil {
+			return err
+		}
+		if err := enqueueAttachmentEnrich(tx, note, id, f.OriginalName, ctype, time.Now()); err != nil {
 			return err
 		}
 		return noteTouched(tx, noteID)

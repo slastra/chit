@@ -297,7 +297,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                                       icon: Icons.lock_outline,
                                       label: 'Sensitive',
                                       ink: faint,
-                                      tooltip: 'Excluded from AI & media reading',
+                                      tooltip: 'Kept away from AI',
                                     ),
                                   if (link != null && preview == null)
                                     _Mark(

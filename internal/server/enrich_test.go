@@ -1,0 +1,173 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/pocketbase/pocketbase/tools/filesystem"
+
+	"github.com/slastra/chit/internal/enrich"
+	"github.com/slastra/chit/internal/protocol"
+)
+
+func tinyPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+	img.Set(0, 0, color.RGBA{R: 120, G: 200, B: 90, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestLinkEnrichmentMakesOGMetadataSearchable(t *testing.T) {
+	e := newEnv(t)
+	old := previews
+	previews = newPreviewer(true)
+	t.Cleanup(func() { previews = old })
+
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html><head>
+			<meta property="og:title" content="Sourdough Focaccia Recipe">
+			<meta property="og:description" content="Overnight olive oil rosemary flatbread">
+			<meta property="og:site_name" content="Kitchen Journal">
+		</head><body>ok</body></html>`))
+	}))
+	defer page.Close()
+
+	shaun := e.device(e.user("shaun"), "desk")
+	noteID := shaun.newNote("Dinner idea", "Try this tonight: "+page.URL+"/focaccia")
+
+	rt := &enrichRuntime{app: e.app}
+	if err := rt.handleLinks(context.Background(), &enrich.Job{Kind: enrich.KindLinks, TargetID: noteID}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Searching a word from og:description now finds the note under source "link".
+	resp := shaun.search("rosemary")
+	if len(resp.Results) != 1 || resp.Results[0].Note != noteID {
+		t.Fatalf("search rosemary = %+v, want [%s]", resp.Results, noteID)
+	}
+	if len(resp.Results[0].Matches) == 0 || resp.Results[0].Matches[0].Source != protocol.SourceLink {
+		t.Fatalf("expected link match source, got %+v", resp.Results[0].Matches)
+	}
+
+	// Locking the note as sensitive purges link_text while keeping its own title searchable.
+	shaun.mustApply(op(protocol.Notes, noteID, "sensitive", protocol.SensitiveUser, shaun.clock.Now()))
+	if got := shaun.found("rosemary"); len(got) != 0 {
+		t.Fatalf("sensitive note still matched purged link_text: %v", got)
+	}
+	if got := shaun.found("dinner"); len(got) != 1 || got[0] != noteID {
+		t.Fatalf("sensitive note should still match own title: %v", got)
+	}
+}
+
+func TestMediaEnrichmentOCRLineageAndLayer3Purge(t *testing.T) {
+	e := newEnv(t)
+	var vlmCalls atomic.Int32
+	var returnSensitive atomic.Bool
+
+	orSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		vlmCalls.Add(1)
+		payload := map[string]any{
+			"ocr":                     "Happy Paws Clinic Total $185",
+			"caption":                 "Paper veterinary receipt on wooden table",
+			"transcript":              "",
+			"contains_sensitive_data": returnSensitive.Load(),
+		}
+		if returnSensitive.Load() {
+			payload["ocr"] = "Router Admin Password: X9!kLm2pQ"
+			payload["caption"] = "Photo of router password sticker"
+		}
+		b, _ := json.Marshal(payload)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": string(b)}}},
+			"usage":   map[string]any{"prompt_tokens": 250, "completion_tokens": 30, "cost": 0.00004},
+		})
+	}))
+	defer orSrv.Close()
+
+	ledger := enrich.NewLedger(e.app.DB(), enrich.DefaultBudgetConfig())
+	ai := enrich.NewOpenRouter(enrich.OpenRouterConfig{
+		APIKey:  "test-key",
+		BaseURL: orSrv.URL,
+		Client:  orSrv.Client(),
+	}, ledger)
+	rt := &enrichRuntime{app: e.app, ai: ai, ledger: ledger}
+
+	owner := e.user("shaun")
+	shaun := e.device(owner, "desk")
+	noteID := shaun.newNote("Vet visit", "Checkup for Barnaby")
+
+	attID := newID()
+	f, err := filesystem.NewFileFromBytes(tinyPNG(t), "receipt.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := attach(e.app, owner, shaun.id, noteID, attID, f); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify upload enqueued a KindMedia job.
+	var queued int
+	if err := e.app.DB().NewQuery("SELECT count(*) FROM chit_jobs WHERE kind = 'media' AND target_id = {:id}").
+		Bind(map[string]any{"id": attID}).Row(&queued); err != nil || queued != 1 {
+		t.Fatalf("queued media jobs = %d, err=%v; want 1", queued, err)
+	}
+
+	// Run media worker: OCR and visual caption become searchable.
+	if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: attID}); err != nil {
+		t.Fatal(err)
+	}
+	if got := shaun.found("paws"); len(got) != 1 || got[0] != noteID {
+		t.Fatalf("search OCR 'paws' = %v, want [%s]", got, noteID)
+	}
+	if got := shaun.found("wooden"); len(got) != 1 || got[0] != noteID {
+		t.Fatalf("search caption 'wooden' = %v, want [%s]", got, noteID)
+	}
+
+	// Content-hash lineage: running again on the same unchanged file skips OpenRouter.
+	before := vlmCalls.Load()
+	if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: attID}); err != nil {
+		t.Fatal(err)
+	}
+	if vlmCalls.Load() != before {
+		t.Fatalf("expected content_hash skip, got extra VLM call")
+	}
+
+	// Layer 3 safety net: a second note with a photo flagged contains_sensitive_data
+	// gets locked as sensitive="ai" and its OCR is never indexed.
+	returnSensitive.Store(true)
+	secNote := shaun.newNote("Router photo", "Living room box")
+	secAtt := newID()
+	f2, _ := filesystem.NewFileFromBytes(tinyPNG(t), "sticker.png")
+	if _, _, err := attach(e.app, owner, shaun.id, secNote, secAtt, f2); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: secAtt}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := e.app.FindRecordById(protocol.Notes, secNote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.GetString("sensitive"); got != protocol.SensitiveAI {
+		t.Fatalf("Layer 3 sensitive = %q, want %q", got, protocol.SensitiveAI)
+	}
+	if got := shaun.found("X9!kLm2pQ"); len(got) != 0 {
+		t.Fatalf("Layer 3 leaked sensitive OCR into search: %v", got)
+	}
+	if got := shaun.found("router"); len(got) != 1 || got[0] != secNote {
+		t.Fatalf("Layer 3 note should remain findable by own title: %v", got)
+	}
+}

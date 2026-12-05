@@ -159,35 +159,51 @@ func normalizeLink(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// handlePreview answers GET /api/chit/preview?url=: what the linked page
-// says it is, read once and kept a week. A page with nothing to show is a
-// 404, which clients take as "show the plain link".
-func handlePreview(e *core.RequestEvent) error {
-	u, err := normalizeLink(e.Request.URL.Query().Get("url"))
+// fetchPreview returns the cached (or freshly read) LinkPreview for rawURL.
+// ok is false when the page has no preview or could not be read.
+func fetchPreview(ctx context.Context, app core.App, rawURL string) (protocol.LinkPreview, bool, error) {
+	u, err := normalizeLink(rawURL)
 	if err != nil {
-		return apis.NewBadRequestError(err.Error(), nil)
+		return protocol.LinkPreview{}, false, err
 	}
 	key := u.String()
 	defer previewLocks.lock(key)()
 
-	rec, err := e.App.FindFirstRecordByData(linkPreviews, "url", key)
+	rec, err := app.FindFirstRecordByData(linkPreviews, "url", key)
 	if err != nil {
 		rec = nil
 	}
 	if rec == nil || rec.GetDateTime("expires").Time().Before(time.Now()) {
-		// not the request's context: a reader who leaves shouldn't make the
-		// page look down to the next one
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		rec, err = refreshPreview(ctx, e.App, rec, u)
-		cancel()
+		rec, err = refreshPreview(ctx, app, rec, u)
 		if err != nil {
-			return err
+			return protocol.LinkPreview{}, false, err
 		}
 	}
 	if rec.GetString("status") != "ok" {
+		return protocol.LinkPreview{}, false, nil
+	}
+	return previewOf(rec), true, nil
+}
+
+// handlePreview answers GET /api/chit/preview?url=: what the linked page
+// says it is, read once and kept a week. A page with nothing to show is a
+// 404, which clients take as "show the plain link".
+func handlePreview(e *core.RequestEvent) error {
+	if _, err := normalizeLink(e.Request.URL.Query().Get("url")); err != nil {
+		return apis.NewBadRequestError(err.Error(), nil)
+	}
+	// not the request's context: a reader who leaves shouldn't make the
+	// page look down to the next one
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pv, ok, err := fetchPreview(ctx, e.App, e.Request.URL.Query().Get("url"))
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return apis.NewNotFoundError("that link has no preview", nil)
 	}
-	return e.JSON(http.StatusOK, previewOf(rec))
+	return e.JSON(http.StatusOK, pv)
 }
 
 // refreshPreview reads u and saves what it found on rec (a new record when

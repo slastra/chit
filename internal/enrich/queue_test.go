@@ -162,3 +162,24 @@ func TestWorkerProcessesAndFailsJobs(t *testing.T) {
 		t.Fatalf("ran = %d, want 2", ran.Load())
 	}
 }
+
+func TestTimeSortingAndReleaseAllLeases(t *testing.T) {
+	t0 := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
+	tHalf := t0.Add(500 * time.Millisecond)
+	if !(fmtTime(t0) < fmtTime(tHalf)) {
+		t.Fatalf("expected %q < %q", fmtTime(t0), fmtTime(tHalf))
+	}
+
+	app := newTestApp(t)
+	if err := Enqueue(app.DB(), KindIndex, "restart00000001", PriorityLive, t0); err != nil {
+		t.Fatal(err)
+	}
+	if j, err := ClaimNext(app.DB(), t0); err != nil || j == nil {
+		t.Fatalf("ClaimNext = (%+v, %v)", j, err)
+	}
+	// A restart 2 seconds later must release even a brand-new lease.
+	n, err := ReleaseAllLeases(app.DB())
+	if err != nil || n != 1 {
+		t.Fatalf("ReleaseAllLeases = (%d, %v), want (1, nil)", n, err)
+	}
+}

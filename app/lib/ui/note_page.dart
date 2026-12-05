@@ -794,7 +794,7 @@ class _NotePageState extends ConsumerState<NotePage> {
       if (!trashed && owned && _exists && note != null && note.isSensitive)
         SegmentedMenuItem(
           icon: Icons.lock_open_outlined,
-          label: note.isAutoSensitive ? 'Allow enrichment' : 'Remove sensitive lock',
+          label: note.isAutoSensitive ? 'Let AI read this' : 'Remove sensitive lock',
           onPressed: () => _setNote('sensitive', note.isAutoSensitive ? SensitiveState.off : SensitiveState.none),
         ),
       // a shortcut on Android's home screen that opens it
@@ -926,9 +926,9 @@ class _NotePageState extends ConsumerState<NotePage> {
                               _Notice(
                                 icon: Icons.lock_outline,
                                 text: note.isAutoSensitive
-                                    ? 'Marked sensitive — excluded from AI & media reading'
-                                    : 'Sensitive — excluded from AI & media reading',
-                                action: owned ? (note.isAutoSensitive ? 'Allow enrichment' : 'Unlock') : null,
+                                    ? 'Marked sensitive. Kept away from AI.'
+                                    : 'Sensitive. Kept away from AI.',
+                                action: owned ? (note.isAutoSensitive ? 'Let AI read this' : 'Unlock') : null,
                                 onAction: () => _setNote(
                                   'sensitive',
                                   note.isAutoSensitive ? SensitiveState.off : SensitiveState.none,

@@ -31,6 +31,9 @@ type Broker struct {
 	// search by keyword, and by meaning once SetEmbedders is called
 	search       search.Searcher
 	noteEmbedder enrich.Embedder
+
+	// enrichment runtime (OpenRouter client, ledger, worker) once OnServe runs
+	enrich *enrichRuntime
 }
 
 func NewBroker() *Broker {

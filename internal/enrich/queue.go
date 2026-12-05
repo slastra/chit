@@ -26,10 +26,13 @@ type Job struct {
 }
 
 const (
-	maxAttempts    = 3
-	staleLeaseAge  = 5 * time.Minute
-	pollInterval   = 5 * time.Second
-	timeFormatNano = time.RFC3339Nano
+	maxAttempts   = 3
+	staleLeaseAge = 5 * time.Minute
+	pollInterval  = 5 * time.Second
+	// Fixed-width UTC layout so SQLite text comparisons (run_at <= now,
+	// MIN(run_at, soon)) always sort chronologically. RFC3339Nano drops
+	// trailing fractional zeros, which makes ".5Z" sort before "Z".
+	timeFormatNano = "2006-01-02T15:04:05.000000000Z"
 )
 
 var retryBackoffs = []time.Duration{
@@ -131,7 +134,9 @@ func Finish(db dbx.Builder, id int64, claimedRunAt string) error {
 }
 
 // Fail records a failed attempt, applying exponential backoff or marking the
-// job dead once maxAttempts is reached.
+// job dead once maxAttempts is reached. If a concurrent edit moved run_at
+// while the job was leased, Fail overwrites run_at with the backoff; the job
+// still runs after backoff and sees the latest note state.
 func Fail(db dbx.Builder, id int64, errMsg string, now time.Time) error {
 	var attempts int
 	if err := db.NewQuery(`SELECT attempts FROM chit_jobs WHERE id = {:id}`).
@@ -158,7 +163,18 @@ func Fail(db dbx.Builder, id int64, errMsg string, now time.Time) error {
 	return err
 }
 
-// ReleaseStaleLeases clears leases older than cutoff (e.g. after a crash).
+// ReleaseAllLeases clears every active lease. Call once on server startup when
+// no worker goroutines are running so leases held right before a restart or
+// deploy are never stranded.
+func ReleaseAllLeases(db dbx.Builder) (int64, error) {
+	res, err := db.NewQuery(`UPDATE chit_jobs SET leased_at = '' WHERE leased_at != ''`).Execute()
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ReleaseStaleLeases clears leases older than cutoff.
 func ReleaseStaleLeases(db dbx.Builder, cutoff time.Time) (int64, error) {
 	res, err := db.NewQuery(`
 		UPDATE chit_jobs SET leased_at = ''
@@ -206,10 +222,11 @@ func (w *Worker) Notify() {
 	}
 }
 
-// Run releases stale leases and processes jobs until ctx is canceled.
+// Run releases any leftover leases from a previous process and processes jobs
+// until ctx is canceled.
 func (w *Worker) Run(ctx context.Context) {
-	if _, err := ReleaseStaleLeases(w.app.DB(), w.now().Add(-staleLeaseAge)); err != nil && w.logger != nil {
-		w.logger.Warn("enrich: release stale leases", "error", err)
+	if _, err := ReleaseAllLeases(w.app.DB()); err != nil && w.logger != nil {
+		w.logger.Warn("enrich: release leases on startup", "error", err)
 	}
 	var wg sync.WaitGroup
 	for i := 0; i < w.concurrency; i++ {
