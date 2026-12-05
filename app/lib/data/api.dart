@@ -342,6 +342,11 @@ final class ChitApi {
     }
   }
 
+  /// The notes the server finds for [query], best first.
+  Future<SearchAnswer> search(String query) async => SearchAnswer.fromJson(
+    ((await _send('GET', '/api/chit/search?q=${Uri.encodeQueryComponent(query)}'))! as Map).cast(),
+  );
+
   /// Where a preview's picture is: public, no token. [thumb] is "160x160"
   /// or "640x0".
   Uri previewImageUrl(LinkPreview p, {String? thumb}) =>

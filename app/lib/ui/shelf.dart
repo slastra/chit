@@ -35,8 +35,18 @@ enum Shelf {
 }
 
 /// Which notes a shelf shows and how: the shelf (and its label), the words
-/// searched for, the chips on, and who is looking.
-typedef ShelfQuery = ({Shelf shelf, String? label, String query, Set<NoteFilter> filters, String me});
+/// searched for, the chips on, and who is looking. [found] is what the
+/// server's search found for those words (empty until it answers, and
+/// offline): those notes are hits too, whatever this device's own search
+/// makes of them.
+typedef ShelfQuery = ({
+  Shelf shelf,
+  String? label,
+  String query,
+  Set<NoteFilter> filters,
+  String me,
+  Set<String> found,
+});
 
 /// A shelf's notes in two sections with their headers: pinned and the rest;
 /// on Reminders, what is still to come (soonest first) and what has passed
@@ -52,6 +62,9 @@ ShelfView shelfView(Library lib, ShelfQuery q, {DateTime? now}) {
   final searching = words.isNotEmpty;
   bool hit(Note n) {
     if (!searching) return true;
+    // the server reads more than this device holds (a photo's words, a
+    // link's page) and folds word endings
+    if (q.found.contains(n.id)) return true;
     final text = [
       n.title,
       n.body,
@@ -157,6 +170,7 @@ final class ShelfMemo {
         _q!.shelf == q.shelf &&
         _q!.label == q.label &&
         _q!.query == q.query &&
+        identical(_q!.found, q.found) &&
         _q!.me == q.me &&
         filters == _filters &&
         // reminders move from Upcoming to Earlier as time passes

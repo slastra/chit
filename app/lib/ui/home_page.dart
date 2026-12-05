@@ -122,6 +122,31 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
   String _query = '';
   final _filters = <NoteFilter>{};
 
+  /// The words last sent to the server's search: [_query] once typing has
+  /// paused. The board never waits for it; this device's own matches show
+  /// as each letter lands.
+  String _asked = '';
+  Timer? _askTimer;
+
+  /// The server's answer for the words in the bar now, or null: nothing is
+  /// searched for, typing hasn't paused, or the answer isn't in yet.
+  SearchAnswer? _answer;
+
+  /// Takes what was typed (or a cleared bar), and asks the server once the
+  /// typing pauses.
+  void _setQuery(String v) {
+    _query = v;
+    _askTimer?.cancel();
+    final words = v.trim();
+    if (words.isEmpty) {
+      _asked = '';
+      return;
+    }
+    _askTimer = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) setState(() => _asked = words);
+    });
+  }
+
   /// Whether the shelf is narrowed, by words or by chips.
   bool get _narrowed => _query.trim().isNotEmpty || _filters.isNotEmpty;
   final _scaffold = GlobalKey<ScaffoldState>();
@@ -286,7 +311,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
 
   void _clearSearch() {
     _search.clear();
-    setState(() => _query = '');
+    setState(() => _setQuery(''));
   }
 
   /// Every note in the trash goes for good, after asking: what the Trash
@@ -326,6 +351,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     _headerHide.dispose();
     _search.dispose();
     _searchFocus.dispose();
+    _askTimer?.cancel();
     _heldTimer?.cancel();
     _router?.routerDelegate.removeListener(_routeChanged);
     _selectionFocus.dispose();
@@ -383,6 +409,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     query: _query,
     filters: _filters,
     me: ref.read(sessionProvider).value?.user.id ?? '',
+    found: _answer?.found ?? const {},
   ));
 
   /// [ids] with [moved] put at [a].
@@ -452,7 +479,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
       _selected.clear();
       // a new shelf starts clean: no words, no chips
       _search.clear();
-      _query = '';
+      _setQuery('');
       _filters.clear();
     });
     _revealHeader();
@@ -478,6 +505,15 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     final present = ref.watch(presenceProvider).value ?? const {};
     // cards of notes gone from the library go too
     _cards.removeWhere((id, _) => lib.note(id) == null);
+    // the server's finds join this device's own, for the words in the bar
+    // as they are now and no others
+    final asked = _asked;
+    final answer = asked.isEmpty ? null : ref.watch(searchProvider(asked)).value;
+    _answer = asked == _query.trim() ? answer : null;
+    final searchNotice = _answer?.notice;
+    // words are in the bar and the server hasn't said what it found: too
+    // soon to say nothing matches
+    final awaitingAnswer = _query.trim().isNotEmpty && _answer == null;
     final view = _view(lib);
     final shown = view.shown;
     final searching = _narrowed;
@@ -692,7 +728,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
                   const _SyncMark(),
                   _Account(shelf: _shelf, onPick: compact ? _pick : null),
                 ],
-                onChanged: (v) => setState(() => _query = v),
+                onChanged: (v) => setState(() => _setQuery(v)),
               ),
             ),
           ),
@@ -730,6 +766,19 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
       slivers: [
         // room for the header, which floats over the board
         SliverToBoxAdapter(child: SizedBox(height: headerHeight)),
+        // a search that covers less than it should says so, above what it found
+        if (searchNotice != null)
+          SliverToBoxAdapter(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1600),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(margin + 4, 4, margin, 8),
+                  child: _SearchNotice(searchNotice, offline: _answer?.mode == 'local'),
+                ),
+              ),
+            ),
+          ),
         // Archive and Trash say where you are (on a phone the search bar's
         // hint is the only other sign, gone once you type); Trash can be
         // emptied in one go
@@ -787,6 +836,8 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
                                   ],
                                 ),
                               )
+                            : awaitingAnswer
+                            ? const SizedBox(height: 120)
                             : _Empty(shelf: _shelf, searching: _narrowed),
                       )
                     : grid,

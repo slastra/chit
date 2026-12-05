@@ -25,8 +25,8 @@ Library library() => Library(
   attachments: const {},
 );
 
-ShelfQuery q(Shelf shelf, {String query = '', Set<NoteFilter> filters = const {}}) =>
-    (shelf: shelf, label: null, query: query, filters: filters, me: me);
+ShelfQuery q(Shelf shelf, {String query = '', Set<NoteFilter> filters = const {}, Set<String> found = const {}}) =>
+    (shelf: shelf, label: null, query: query, filters: filters, me: me, found: found);
 
 void main() {
   test('Notes: pinned first, the rest newest first, trash left out', () {
@@ -55,6 +55,54 @@ void main() {
   test('every word must match, anywhere on the note', () {
     expect([for (final n in shelfView(library(), q(Shelf.notes, query: 'groceries milk')).shown) n.id], ['a']);
     expect(shelfView(library(), q(Shelf.notes, query: 'groceries springs')).shown, isEmpty);
+  });
+
+  test('what the server found is a hit too, on the shelf it belongs to', () {
+    // "springs" is on b here; the server also found c (a photo's words,
+    // say) and d, which is in the trash
+    final found = {'c', 'd'};
+    expect([for (final n in shelfView(library(), q(Shelf.notes, query: 'springs', found: found)).shown) n.id]..sort(), [
+      'b',
+      'c',
+    ]);
+    expect([for (final n in shelfView(library(), q(Shelf.trash, query: 'springs', found: found)).shown) n.id], ['d']);
+    // with nothing typed, nothing is being searched for
+    expect(shelfView(library(), q(Shelf.notes, found: found)).shown.length, 3);
+    // the chips still hold
+    expect(
+      [
+        for (final n in shelfView(
+          library(),
+          q(Shelf.notes, query: 'springs', found: found, filters: {NoteFilter.shared}),
+        ).shown)
+          n.id,
+      ],
+      ['c'],
+    );
+  });
+
+  test('a search answer says what to tell the person', () {
+    expect(SearchAnswer.fromJson({'results': [], 'mode': 'lexical', 'degraded': false}).notice, isNull);
+    expect(SearchAnswer.unsupported().notice, isNull);
+    expect(SearchAnswer.local('offline').notice, startsWith('Offline.'));
+    expect(SearchAnswer.local('unreachable').notice, startsWith("Can't reach"));
+    final degraded = SearchAnswer.fromJson({
+      'results': [
+        {
+          'note_id': 'a',
+          'matches': [
+            {'source': 'ocr', 'snippet': 'Happy Paws'},
+          ],
+        },
+      ],
+      'mode': 'lexical',
+      'degraded': true,
+      'degraded_reason': 'embedding_timeout',
+      'missing': ['semantic'],
+    });
+    expect(degraded.notice, 'Keyword search only right now.');
+    expect(degraded.found, {'a'});
+    expect(degraded.matches['a']!.single.source, 'ocr');
   });
 
   test('a search from Notes reaches the archive, under its own heading', () {

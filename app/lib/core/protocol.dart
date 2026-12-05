@@ -365,3 +365,72 @@ String guessType(String name) {
     _ => 'application/octet-stream',
   };
 }
+
+/// One place a search found a note: [source] is what it was found in
+/// (title, body, items, link, ocr, caption, transcript, semantic).
+typedef SearchMatch = ({String source, String snippet, String attachment});
+
+/// One answer to a search, as GET /api/chit/search gives it. [mode] says
+/// who answered and how: `hybrid` or `lexical` (the server), `local` (only
+/// this device's own search ran). [degraded] means the answer covers less
+/// than it should, and [reason] why.
+final class SearchAnswer {
+  SearchAnswer({
+    required this.matches,
+    required this.mode,
+    this.degraded = false,
+    this.reason = '',
+    this.missing = const [],
+  }) : found = Set.unmodifiable(matches.keys);
+
+  /// Where each found note matched, by note, in the server's order (best
+  /// first).
+  final Map<String, List<SearchMatch>> matches;
+
+  /// The notes found. One set for the answer's life, so a view built from
+  /// it can tell by identity that nothing changed.
+  final Set<String> found;
+  final String mode;
+  final bool degraded;
+  final String reason;
+  final List<String> missing;
+
+  static const _localMissing = ['link', 'ocr', 'caption', 'transcript', 'semantic'];
+
+  /// The server couldn't be asked, for [reason] (`offline`, or
+  /// `unreachable` when the app is online but the request failed): what
+  /// shows is this device's own search and nothing more.
+  factory SearchAnswer.local(String reason) =>
+      SearchAnswer(matches: const {}, mode: 'local', degraded: true, reason: reason, missing: _localMissing);
+
+  /// A server from before search: the device's own search is all there
+  /// is, and nothing is missing from what that server offers.
+  factory SearchAnswer.unsupported() => SearchAnswer(matches: const {}, mode: 'local');
+
+  factory SearchAnswer.fromJson(Json j) => SearchAnswer(
+    matches: {
+      for (final r in (j['results'] as List? ?? const []).cast<Map>())
+        r['note_id'] as String? ?? '': [
+          for (final m in (r['matches'] as List? ?? const []).cast<Map>())
+            (
+              source: m['source'] as String? ?? '',
+              snippet: m['snippet'] as String? ?? '',
+              attachment: m['attachment'] as String? ?? '',
+            ),
+        ],
+    },
+    mode: j['mode'] as String? ?? 'lexical',
+    degraded: j['degraded'] as bool? ?? false,
+    reason: j['degraded_reason'] as String? ?? '',
+    missing: [...(j['missing'] as List? ?? const []).cast<String>()],
+  );
+
+  /// What to tell the person when the answer is less than a full one, or
+  /// null when there is nothing to say.
+  String? get notice => switch ((mode, degraded, reason)) {
+    (_, false, _) => null,
+    ('local', _, 'offline') => 'Offline. Searching note text on this device only.',
+    ('local', _, _) => "Can't reach the server. Searching note text on this device only.",
+    _ => 'Keyword search only right now.',
+  };
+}

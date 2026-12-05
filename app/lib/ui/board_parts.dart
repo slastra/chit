@@ -36,6 +36,31 @@ class _BoardFloat extends StandardFabLocation with FabFloatOffsetY {
   int get hashCode => Object.hash(start, end, centered);
 }
 
+/// One quiet line above a search's results: what the search did not cover.
+class _SearchNotice extends StatelessWidget {
+  const _SearchNotice(this.text, {required this.offline});
+  final String text;
+  final bool offline;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        children: [
+          Icon(offline ? Icons.cloud_off_outlined : Icons.info_outline, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: color)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// An empty shelf: an Expressive shape with the shelf's glyph in it.
 class _Empty extends StatelessWidget {
   const _Empty({required this.shelf, required this.searching});

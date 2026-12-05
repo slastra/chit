@@ -159,6 +159,27 @@ final previewsProvider = Provider<Previews?>((ref) {
   return engine == null ? null : Previews(engine.api);
 });
 
+/// What the server finds for a search, by the words typed. The board shows
+/// the device's own matches at once and adds these when they arrive, so
+/// this is never waited on. When the server can't be asked, the answer
+/// says so (see [SearchAnswer.notice]) rather than failing.
+final searchProvider = FutureProvider.autoDispose.family<SearchAnswer, String>((ref, query) async {
+  final engine = ref.watch(engineProvider);
+  // asked again when the connection comes back
+  final online = ref.watch(syncStatusProvider.select((s) => s.value?.phase == SyncPhase.online));
+  if (engine == null || !online) return SearchAnswer.local('offline');
+  try {
+    // the board is already showing this device's matches; a slow answer
+    // is worth less than saying so
+    return await engine.api.search(query).timeout(const Duration(seconds: 8));
+  } on ApiError catch (e) {
+    // a server from before search has no such route
+    return e.status == 404 ? SearchAnswer.unsupported() : SearchAnswer.local('unreachable');
+  } on Object {
+    return SearchAnswer.local('unreachable');
+  }
+});
+
 /// One link's preview: null while it loads, or when the page has none.
 final linkPreviewProvider = FutureProvider.autoDispose.family<LinkPreview?, String>((ref, link) async {
   final previews = ref.watch(previewsProvider);
