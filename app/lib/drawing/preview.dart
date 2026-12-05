@@ -4,14 +4,11 @@
 library;
 
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/protocol.dart';
-import '../data/local_files.dart' as files;
 import '../data/media.dart';
 import '../state/providers.dart';
 import 'drawing_file.dart';
@@ -47,19 +44,7 @@ Future<_Unpacked> _loadDrawing(Media media, Attachment a) {
 
 Future<_Unpacked> _fetch(Media media, Attachment a) async {
   try {
-    Uint8List? bytes;
-    if (files.hasFiles) {
-      final path = a.pending ? (a.local.isEmpty ? null : a.local) : await media.file(a);
-      if (path != null) bytes = await files.readBytes(path);
-    } else if (a.pending) {
-      final url = await media.localUrl(a);
-      bytes = url != null ? (await http.get(Uri.parse(url))).bodyBytes : await media.pendingBytes(a);
-    } else {
-      final stream = await media.api.download(await media.url(a));
-      final out = BytesBuilder(copy: false);
-      await stream.forEach(out.add);
-      bytes = out.takeBytes();
-    }
+    final bytes = await media.readBytes(a);
     if (bytes == null) return const (drawing: null, hasPhoto: false);
     final opened = unpackDrawing(bytes);
     return (drawing: opened.drawing, hasPhoto: opened.photo != null);
@@ -139,9 +124,10 @@ class _DrawingPreviewState extends ConsumerState<DrawingPreview> {
     );
   }
 
-  Widget _placeholder(BuildContext context) => SizedBox(
+  Widget _placeholder(BuildContext context) => Container(
     width: widget.width,
     height: widget.height ?? widget.placeholderHeight,
+    color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
   );
 }
 
@@ -213,7 +199,11 @@ class _DrawingCanvasPainter extends CustomPainter {
     if (size.isEmpty || drawing.width <= 0 || drawing.height <= 0) return;
     final page = Size(drawing.width, drawing.height);
     final fitted = applyBoxFit(fit, page, size);
-    final src = Alignment.center.inscribe(fitted.source, Offset.zero & page);
+    // For tall handwritten notes cropped to a card tile, anchor at the top so
+    // headings/first lines stay visible instead of cropping into the middle.
+    final tallCover = fit == BoxFit.cover && (page.height / page.width) > (size.height / size.width);
+    final srcAlign = tallCover ? Alignment.topCenter : Alignment.center;
+    final src = srcAlign.inscribe(fitted.source, Offset.zero & page);
     final dst = Alignment.center.inscribe(fitted.destination, Offset.zero & size);
     if (src.isEmpty || dst.isEmpty) return;
     final scale = dst.width / src.width;

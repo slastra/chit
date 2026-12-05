@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 /// The window's snackbar host. [SnackbarHost] puts it above every route,
@@ -6,12 +8,21 @@ import 'package:material_ui/material_ui.dart';
 /// closes, the Undo stays).
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
-/// Room to keep clear above the bottom edge, for a FAB the snackbar must not
-/// cover (Material sets snackbars above FABs). The board sets [snackbarClearance];
-/// a full-screen note overrides it with [noteSnackbarClearance] for its docked
-/// toolbar while it is open.
+/// Room to keep clear above the bottom edge, for a FAB or toolbar the snackbar
+/// must not cover (Material sets snackbars above FABs). The board sets
+/// [snackbarClearance]; full-screen overlays push an override via
+/// [pushSnackbarClearance] so nested overlays (e.g. NotePage -> DrawingEditor)
+/// never clobber one another.
 double snackbarClearance = 0;
-double? noteSnackbarClearance;
+final _clearanceStack = <Object, double>{};
+
+/// Registers a bottom clearance for a full-screen overlay and returns a
+/// disposer to remove it when the overlay closes.
+VoidCallback pushSnackbarClearance(double clearance) {
+  final token = Object();
+  _clearanceStack[token] = clearance;
+  return () => _clearanceStack.remove(token);
+}
 
 /// Wraps the app's navigator (MaterialApp.builder) in one ScaffoldMessenger
 /// and a transparent Scaffold. Every page's Scaffold then sits inside that
@@ -43,14 +54,15 @@ void _show(String message, {VoidCallback? undo}) {
   final context = messengerKey.currentContext;
   final messenger = messengerKey.currentState;
   if (context == null || messenger == null) return;
-  final wide = MediaQuery.sizeOf(context).width >= 600 + 2 * 12;
+  final viewWidth = MediaQuery.sizeOf(context).width;
+  final side = math.max(12.0, (viewWidth - 600) / 2);
+  final bottom = 12.0 + (_clearanceStack.values.lastOrNull ?? snackbarClearance);
   if (undo != null) messenger.hideCurrentSnackBar();
   messenger.showSnackBar(
     SnackBar(
       content: Text(message),
       behavior: SnackBarBehavior.floating,
-      width: wide ? 600 : null,
-      margin: wide ? null : EdgeInsets.fromLTRB(12, 0, 12, 12 + (noteSnackbarClearance ?? snackbarClearance)),
+      margin: EdgeInsets.fromLTRB(side, 0, side, bottom),
       duration: const Duration(seconds: 6),
       persist: undo == null ? null : false,
       action: undo == null ? null : SnackBarAction(label: 'Undo', onPressed: undo),

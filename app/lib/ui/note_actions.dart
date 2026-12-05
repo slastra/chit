@@ -5,6 +5,7 @@ part of 'home_page.dart';
 /// the board supplies the selection and where it is.
 mixin _NoteActions on ConsumerState<HomePage> {
   Set<String> get _selected;
+  FocusNode get _selectionFocus;
   Shelf get _shelf;
   MenuController get _cardMenu;
   void _clearSelection();
@@ -173,10 +174,11 @@ mixin _NoteActions on ConsumerState<HomePage> {
 
     void selectAll() => setState(() => _selected.addAll(shown.map((x) => x.id)));
 
+    // one note's reminder shows as set, and can be removed
+    final singleState = n == 1 ? lib.stateOf(ids.single) : null;
+    final currentReminder = singleState == null || singleState.reminderDone ? null : reminderTime(singleState.reminder);
+
     if (menu) {
-      // one note's reminder shows as set, and can be removed
-      final st = n == 1 ? lib.stateOf(ids.single) : null;
-      final current = st == null || st.reminderDone ? null : reminderTime(st.reminder);
       return [
         SegmentedMenu(
           groups: [
@@ -184,8 +186,13 @@ mixin _NoteActions on ConsumerState<HomePage> {
               item(allPinned ? Icons.push_pin : Icons.push_pin_outlined, allPinned ? 'Unpin' : 'Pin', pin),
               SubmenuButton(
                 menuStyle: segmentedMenuStyle,
-                leadingIcon: Icon(current == null ? Icons.add_alarm_outlined : Icons.alarm),
-                menuChildren: reminderMenuItems(context, current: current, onSet: remind, onClear: () => remind(null)),
+                leadingIcon: Icon(currentReminder == null ? Icons.add_alarm_outlined : Icons.alarm),
+                menuChildren: reminderMenuItems(
+                  context,
+                  current: currentReminder,
+                  onSet: remind,
+                  onClear: () => remind(null),
+                ),
                 child: const Text('Remind me'),
               ),
               SubmenuButton(
@@ -219,7 +226,10 @@ mixin _NoteActions on ConsumerState<HomePage> {
             ],
             [
               if (!_selected.containsAll(ids))
-                item(Icons.check_circle_outline, 'Select', () => setState(() => _selected.addAll(ids)))
+                item(Icons.check_circle_outline, 'Select', () {
+                  setState(() => _selected.addAll(ids));
+                  _selectionFocus.requestFocus();
+                })
               else
                 item(Icons.select_all, 'Select all', selectAll),
             ],
@@ -262,7 +272,7 @@ mixin _NoteActions on ConsumerState<HomePage> {
     final showRemind = fits >= 5;
     return [
       pinButton,
-      if (showRemind) ReminderButton(current: null, onSet: remind, onClear: () => remind(null)),
+      if (showRemind) ReminderButton(current: currentReminder, onSet: remind, onClear: () => remind(null)),
       if (showColor) ColorButton(current: color, onPick: setColor),
       labelButton,
       archiveButton,
@@ -270,9 +280,9 @@ mixin _NoteActions on ConsumerState<HomePage> {
         [
           if (!showRemind)
             item(
-              Icons.add_alarm_outlined,
+              currentReminder == null ? Icons.add_alarm_outlined : Icons.alarm,
               'Remind me',
-              () => showReminderSheet(context, current: null, onSet: remind, onClear: () => remind(null)),
+              () => showReminderSheet(context, current: currentReminder, onSet: remind, onClear: () => remind(null)),
             ),
           if (!showColor)
             item(

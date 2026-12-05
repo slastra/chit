@@ -44,16 +44,45 @@ Future<void> showSettings(BuildContext context) {
   );
 }
 
-class _Settings extends ConsumerWidget {
+class _Settings extends ConsumerStatefulWidget {
   const _Settings({required this.fullscreen});
   final bool fullscreen;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Settings> createState() => _SettingsState();
+}
+
+class _SettingsState extends ConsumerState<_Settings> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Refresh Android system permission states when returning from Settings.
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        ref.invalidate(_exactProvider);
+        ref.invalidate(_exemptProvider);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fullscreen = widget.fullscreen;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final session = ref.watch(sessionProvider).value;
     final name = session?.user.display ?? '';
+    final email = session?.user.email.trim() ?? '';
+    final host = session == null ? '' : Uri.parse(session.server).host;
+    final subtitleLines = [if (email.isNotEmpty) email, if (host.isNotEmpty) host];
 
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(32, 20, 32, 8),
@@ -69,10 +98,12 @@ class _Settings extends ConsumerWidget {
           children: [
             ListTile(
               leading: session == null ? null : PersonAvatar(id: session.user.id, radius: 20, name: name),
-              title: Text(name),
+              title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
               // the account, and the server it is on
-              subtitle: session == null ? null : Text('${session.user.email}\n${Uri.parse(session.server).host}'),
-              isThreeLine: true,
+              subtitle: subtitleLines.isEmpty
+                  ? null
+                  : Text(subtitleLines.join('\n'), maxLines: 2, overflow: TextOverflow.ellipsis),
+              isThreeLine: subtitleLines.length > 1,
             ),
             ListTile(
               leading: const Icon(Icons.password),
@@ -114,8 +145,8 @@ class _Settings extends ConsumerWidget {
                 onChanged: (v) async {
                   tick();
                   await setActivityEnabled(ref.read(replicaProvider), v);
-                  if (v) await askNotificationPermission();
                   ref.invalidate(_notifyActivityProvider);
+                  if (v) await askNotificationPermission();
                 },
               ),
               // without it, Android may hold a reminder back a few minutes

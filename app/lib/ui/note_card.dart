@@ -128,6 +128,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
     final me = widget.me;
     final shared = view.members.isNotEmpty || note.owner != me;
     final reminder = state.reminderDone ? '' : state.reminder;
+    final reminderAt = reminder.isEmpty ? null : reminderTime(reminder);
 
     // a link the note holds, to open from the card itself
     final link = linksIn(note.isList ? items.map((i) => i.text).join('\n') : note.body).firstOrNull;
@@ -153,7 +154,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
     final labels = view.labels;
     final hasFooter =
         (link != null && preview == null) ||
-        reminder.isNotEmpty ||
+        reminderAt != null ||
         labels.isNotEmpty ||
         shared ||
         others.isNotEmpty ||
@@ -181,7 +182,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
         children: [
           // pictures lead the card
           if (images.isNotEmpty) _CardImages(images: images, ink: ink),
-          if (videos.isNotEmpty) InlineVideo(videos.first, place: 'card'),
+          if (videos.isNotEmpty) InlineVideo(videos.first, key: ValueKey(videos.first.id), place: 'card'),
           // content: title, then the text or the open items
           if (hasText)
             Padding(
@@ -227,8 +228,9 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                         // whole, checked, around it
                         last: !allDone && open.length == 1,
                         enter: revealing,
-                        // a viewer's card shows the list but checks nothing
-                        onCheck: editable ? () => _check(ref, it) : null,
+                        // a viewer's card (or a card in selection mode) shows
+                        // the list without checking items off
+                        onCheck: editable && !widget.selecting ? () => _check(ref, it) : null,
                       ),
                 ],
               ),
@@ -282,12 +284,12 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                                       label: link.host.replaceFirst(RegExp(r'^www\.'), ''),
                                       ink: faint,
                                       tooltip: 'Open ${linkLabel(link)}',
-                                      onTap: () => unawaited(openLink(link)),
+                                      onTap: widget.selecting ? null : () => unawaited(openLink(link)),
                                     ),
-                                  if (reminder.isNotEmpty)
+                                  if (reminderAt != null)
                                     _Mark(
                                       icon: Icons.alarm,
-                                      label: reminderLabel(reminderTime(reminder)!),
+                                      label: reminderLabel(reminderAt),
                                       ink: faint,
                                       tooltip: 'Reminder',
                                     ),
@@ -327,6 +329,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                                     if (m.user != me) m.user,
                                 ],
                                 ring: scheme?.primaryContainer ?? theme.colorScheme.surface,
+                                ink: faint,
                                 present: widget.present,
                               ),
                             ],
@@ -656,9 +659,10 @@ class _CardImages extends StatelessWidget {
 /// Who else is on a shared note: their faces, overlapping, three at most
 /// and a count for more; their names on hover.
 class _Sharers extends ConsumerWidget {
-  const _Sharers({required this.ids, required this.ring, this.present = const []});
+  const _Sharers({required this.ids, required this.ring, required this.ink, this.present = const []});
   final List<String> ids;
   final Color ring;
+  final Color ink;
 
   /// Those of them in the note right now: first in line, ringed in
   /// primary while they type and in outline while they look.
@@ -702,7 +706,7 @@ class _Sharers extends ConsumerWidget {
               ],
             ),
           ),
-          if (ids.length > 3) Text('+${ids.length - 3}', style: Theme.of(context).textTheme.labelMedium),
+          if (ids.length > 3) Text('+${ids.length - 3}', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: ink)),
         ],
       ),
     );

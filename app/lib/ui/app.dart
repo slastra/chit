@@ -6,9 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/protocol.dart';
-import '../data/media.dart';
 import '../data/sync.dart';
 import '../state/providers.dart';
+import 'add_files.dart' show reportTooBig;
 import 'audio_player.dart';
 import 'brand.dart';
 import 'create.dart' show newKindNamed, requestedNote;
@@ -17,7 +17,6 @@ import 'phone_notifications.dart';
 import 'share_in.dart';
 import 'home_page.dart';
 import 'home_shortcuts.dart';
-import 'layout.dart';
 import 'invite_page.dart';
 import 'launch_screen.dart';
 import 'reset_page.dart';
@@ -65,36 +64,40 @@ final _router = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: 'note/new',
-            pageBuilder: (context, state) => _notePage(
-              context,
-              state,
-              NoteOrigins.fresh,
-              (pane) => NotePage(
+            pageBuilder: (context, state) => NoteRoutePage(
+              key: state.pageKey,
+              origin: NoteOrigins.fresh,
+              child: NotePage(
                 list: state.uri.queryParameters['list'] == '1',
                 initialTitle: state.uri.queryParameters['title'] ?? '',
                 initialBody: state.uri.queryParameters['text'] ?? '',
-                inPane: pane,
               ),
             ),
           ),
           GoRoute(
             path: 'note/:id',
-            pageBuilder: (context, state) => _notePage(
-              context,
-              state,
-              state.pathParameters['id']!,
-              (pane) => NotePage(noteId: state.pathParameters['id'], inPane: pane),
-            ),
+            pageBuilder: (context, state) {
+              final id = state.pathParameters['id']!;
+              return NoteRoutePage(
+                key: ValueKey('note:$id'),
+                origin: id,
+                child: NotePage(noteId: id),
+              );
+            },
             routes: [
               // an attachment, full screen above everything, the detail
               // pane too
               GoRoute(
                 path: 'file/:att',
-                pageBuilder: (context, state) => MaterialPage(
-                  key: state.pageKey,
-                  fullscreenDialog: true,
-                  child: ViewerPage(noteId: state.pathParameters['id']!, attachmentId: state.pathParameters['att']!),
-                ),
+                pageBuilder: (context, state) {
+                  final id = state.pathParameters['id']!;
+                  final att = state.pathParameters['att']!;
+                  return MaterialPage(
+                    key: ValueKey('file:$id/$att'),
+                    fullscreenDialog: true,
+                    child: ViewerPage(noteId: id, attachmentId: att),
+                  );
+                },
               ),
             ],
           ),
@@ -120,14 +123,6 @@ final _router = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-/// A note opens as the whole window on compact and medium ones, grown out
-/// of its card, and in the detail pane beside the board on expanded ones
-/// (note_routes.dart).
-Page<void> _notePage(BuildContext context, GoRouterState state, String origin, Widget Function(bool pane) page) =>
-    isExpanded(context)
-    ? NotePanePage(key: state.pageKey, child: page(true))
-    : NoteOpenPage(key: state.pageKey, origin: origin, child: page(false));
 
 /// Android's own color scheme, read again whenever the app comes back to
 /// the foreground (the wallpaper, and so the scheme, may have changed).
@@ -215,13 +210,7 @@ class _ChitAppState extends ConsumerState<ChitApp> {
     if (engine == null) return;
     while (_held.isNotEmpty) {
       final s = _held.removeAt(0);
-      if (s.tooBig.isNotEmpty) {
-        showMessage(
-          s.tooBig.length == 1
-              ? '${s.tooBig.first} is over the ${maxAttachmentSize >> 20} MB limit'
-              : '${s.tooBig.length} files are over the ${maxAttachmentSize >> 20} MB limit',
-        );
-      }
+      reportTooBig(s.tooBig);
       final text = noteTextOf(s.text, s.subject);
       if (text.title.isEmpty && text.body.isEmpty && s.files.isEmpty) continue;
       final id = randomId();

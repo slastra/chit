@@ -21,9 +21,12 @@ Future<DateTime?> _pickReminder(BuildContext context, {DateTime? initial}) async
     helpText: 'Remind me on',
   );
   if (day == null || !context.mounted) return null;
+  final defaultTime = initial != null
+      ? TimeOfDay.fromDateTime(initial)
+      : (DateUtils.isSameDay(day, now) ? TimeOfDay.fromDateTime(start) : const TimeOfDay(hour: 8, minute: 0));
   final time = await showTimePicker(
     context: context,
-    initialTime: initial != null ? TimeOfDay.fromDateTime(initial) : const TimeOfDay(hour: 8, minute: 0),
+    initialTime: defaultTime,
     helpText: 'Remind me at',
   );
   if (time == null) return null;
@@ -82,53 +85,63 @@ List<Widget> reminderMenuItems(
 
 /// The note's reminder button: a menu beside it on expanded windows, a
 /// bottom sheet on compact ones. Filled while a reminder is set.
-class ReminderButton extends StatelessWidget {
+class ReminderButton extends StatefulWidget {
   const ReminderButton({super.key, required this.current, required this.onSet, required this.onClear});
   final DateTime? current;
   final ValueChanged<DateTime> onSet;
   final VoidCallback onClear;
 
   @override
+  State<ReminderButton> createState() => _ReminderButtonState();
+}
+
+class _ReminderButtonState extends State<ReminderButton> {
+  @override
   Widget build(BuildContext context) {
-    final tooltip = current == null ? 'Remind me' : 'Reminder: ${reminderLabel(current!)}';
+    final current = widget.current;
+    final tooltip = current == null ? 'Remind me' : 'Reminder: ${reminderLabel(current)}';
     final icon = Icon(current == null ? Icons.add_alarm_outlined : Icons.alarm);
     if (isExpanded(context)) {
       return MenuAnchor(
         style: segmentedMenuStyle,
+        // Refresh presets relative to DateTime.now() each time the menu opens.
+        onOpen: () => setState(() {}),
         builder: (context, menu, _) => IconButton(
           tooltip: tooltip,
           isSelected: current != null,
           icon: icon,
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         ),
-        menuChildren: reminderMenuItems(context, current: current, onSet: onSet, onClear: onClear),
+        menuChildren: reminderMenuItems(context, current: current, onSet: widget.onSet, onClear: widget.onClear),
       );
     }
     return IconButton(
       tooltip: tooltip,
       isSelected: current != null,
       icon: icon,
-      onPressed: () => showReminderSheet(context, current: current, onSet: onSet, onClear: onClear),
+      onPressed: () => showReminderSheet(context, current: current, onSet: widget.onSet, onClear: widget.onClear),
     );
   }
 }
 
-/// The reminder choices as a bottom sheet (compact windows, and the chip).
+/// The reminder choices as an adaptive dialog (expanded) or bottom sheet
+/// (compact).
 Future<void> showReminderSheet(
   BuildContext context, {
   required DateTime? current,
   required ValueChanged<DateTime> onSet,
   required VoidCallback onClear,
-}) => showModalBottomSheet<void>(
-  context: context,
-  showDragHandle: true,
-  builder: (sheet) => SafeArea(
+}) => showAdaptive<void>(
+  context,
+  maxHeight: 460,
+  build: (sheet, inDialog) => SafeArea(
+    top: false,
     child: Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+          padding: EdgeInsets.fromLTRB(24, inDialog ? 24 : 0, 24, 16),
           child: Text('Remind me', style: Theme.of(sheet).textTheme.headlineSmallEmphasized),
         ),
         SegmentedList(

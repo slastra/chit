@@ -207,7 +207,7 @@ class BoardDrag extends ChangeNotifier {
   void _settle(VoidCallback? then) {
     phase = DragPhase.dropping;
     HardwareKeyboard.instance.removeHandler(_onKey);
-    _lift?.drop(() {
+    void finish() {
       _overlay?.remove();
       _overlay = null;
       _card = null;
@@ -217,8 +217,15 @@ class BoardDrag extends ChangeNotifier {
       phase = DragPhase.idle;
       // the board keeps showing the new order until the library has it
       if (finished != null) notifyListeners();
-    });
-    _overlay?.markNeedsBuild();
+    }
+
+    if (_lift case final lift?) {
+      lift.drop(finish);
+      _overlay?.markNeedsBuild();
+    } else {
+      // Released or cancelled on the same frame as lift, before _Lift.initState ran.
+      finish();
+    }
   }
 
   /// The slot's place on screen now (it may still be gliding).
@@ -354,6 +361,39 @@ class BoardGestures extends StatefulWidget {
 class _BoardGesturesState extends State<BoardGestures> {
   Offset? _down;
   int? _mouse;
+  bool _wasActive = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.drag.addListener(_onDragChanged);
+  }
+
+  @override
+  void didUpdateWidget(BoardGestures old) {
+    super.didUpdateWidget(old);
+    if (old.drag != widget.drag) {
+      old.drag.removeListener(_onDragChanged);
+      widget.drag.addListener(_onDragChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.drag.removeListener(_onDragChanged);
+    super.dispose();
+  }
+
+  void _onDragChanged() {
+    final active = widget.drag.active;
+    // If cancelled mid-drag (e.g. Escape) while the mouse button is still down,
+    // clear the pointer anchor so subsequent mouse moves don't re-lift a card.
+    if (_wasActive && !active) {
+      _down = null;
+      _mouse = null;
+    }
+    _wasActive = active;
+  }
 
   @override
   Widget build(BuildContext context) {

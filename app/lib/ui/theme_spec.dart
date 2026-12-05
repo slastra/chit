@@ -46,7 +46,10 @@ final class ThemeSpec {
       outline: _color(j['outline']),
       error: _color(j['error']),
       font: (j['font'] as String?)?.trim().isEmpty ?? true ? null : (j['font'] as String).trim(),
-      radius: (j['radius'] as num?)?.toDouble(),
+      radius: switch ((j['radius'] as num?)?.toDouble()) {
+        final r? => r < 0 ? 0.0 : r,
+        null => null,
+      },
     );
   }
 
@@ -86,6 +89,7 @@ final class ThemeSpec {
       outline: step(0.45),
       outlineVariant: outline ?? step(0.2),
       error: error,
+      onError: error == null ? null : on(error!),
     );
   }
 }

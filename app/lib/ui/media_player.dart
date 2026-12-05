@@ -131,12 +131,21 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
   @override
   void initState() {
     super.initState();
-    _deck.showing(widget.attachment.id);
+    _deck.showing(widget.attachment.id, widget.place);
+  }
+
+  @override
+  void didUpdateWidget(InlineVideo old) {
+    super.didUpdateWidget(old);
+    if (old.attachment.id != widget.attachment.id || old.place != widget.place) {
+      _deck.hidden(old.attachment.id, old.place);
+      _deck.showing(widget.attachment.id, widget.place);
+    }
   }
 
   @override
   void dispose() {
-    _deck.hidden(widget.attachment.id);
+    _deck.hidden(widget.attachment.id, widget.place);
     super.dispose();
   }
 
@@ -161,74 +170,84 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
     return PlaybackBuilder(
       attachment: a,
       builder: (context, deck, mine, playing) {
-        final aspect = InlineVideo.aspectOf(
-          a,
-          playerWidth: mine ? deck.player.state.width : null,
-          playerHeight: mine ? deck.player.state.height : null,
-        );
-        return LayoutBuilder(
-          builder: (context, box) {
-            final width = box.maxWidth.isFinite ? box.maxWidth : 360.0;
-            final height = (width / aspect).clamp(0.0, widget.maxHeight);
-            // the poster at the video's own shape, centered when the tile
-            // is capped: the same place the picture will play in
-            Widget posterImage() => Center(
-              child: AspectRatio(
-                aspectRatio: aspect,
-                child: AttachmentImage(
-                  a,
-                  poster: true,
-                  thumb: '1080x0',
-                  width: double.infinity,
-                  height: double.infinity,
+        Widget sized(int? pw, int? ph) {
+          final aspect = InlineVideo.aspectOf(a, playerWidth: pw, playerHeight: ph);
+          return LayoutBuilder(
+            builder: (context, box) {
+              final width = box.maxWidth.isFinite ? box.maxWidth : 360.0;
+              final height = (width / aspect).clamp(0.0, widget.maxHeight);
+              // the poster at the video's own shape, centered when the tile
+              // is capped: the same place the picture will play in
+              Widget posterImage() => Center(
+                child: AspectRatio(
+                  aspectRatio: aspect,
+                  child: AttachmentImage(
+                    a,
+                    poster: true,
+                    thumb: '1080x0',
+                    width: double.infinity,
+                    height: double.infinity,
+                  ),
                 ),
-              ),
-            );
-            // the picture where it was last asked for; any other view of
-            // it (the card under a detail pane) keeps its poster. The poster
-            // is one layer throughout, kept (by its key) from the still tile
-            // into playback, so starting never redraws it from nothing; it
-            // fades off once the picture is on screen.
-            return SizedBox(
-              height: height,
-              child: ValueListenableBuilder(
-                valueListenable: deck.stage,
-                builder: (context, stage, _) {
-                  final here = mine && stage == widget.place;
-                  return ColoredBox(
-                    color: poster || here ? Colors.black : Theme.of(context).colorScheme.surfaceContainerHighest,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (here)
-                          GestureDetector(
-                            key: const ValueKey('video'),
-                            onTap: () => togglePlayback(ref, a),
-                            child: Video(controller: deck.video, controls: NoVideoControls, fill: Colors.black),
-                          ),
-                        if (poster)
-                          ListenableBuilder(
-                            key: const ValueKey('poster'),
-                            listenable: Listenable.merge([deck.loading, deck.framed]),
-                            builder: (context, child) => IgnorePointer(
-                              child: AnimatedOpacity(
-                                opacity: !here || deck.loading.value != null || !deck.framed.value ? 1 : 0,
-                                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Durations.short4,
-                                curve: Easing.standard,
-                                child: child,
+              );
+              // the picture where it was last asked for; any other view of
+              // it (the card under a detail pane) keeps its poster. The poster
+              // is one layer throughout, kept (by its key) from the still tile
+              // into playback, so starting never redraws it from nothing; it
+              // fades off once the picture is on screen.
+              return SizedBox(
+                height: height,
+                child: ValueListenableBuilder(
+                  valueListenable: deck.stage,
+                  builder: (context, stage, _) {
+                    final here = mine && stage == widget.place;
+                    return ColoredBox(
+                      color: poster || here ? Colors.black : Theme.of(context).colorScheme.surfaceContainerHighest,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (here)
+                            MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: GestureDetector(
+                                key: const ValueKey('video'),
+                                onTap: () => togglePlayback(ref, a),
+                                child: Video(controller: deck.video, controls: NoVideoControls, fill: Colors.black),
                               ),
                             ),
-                            child: posterImage(),
-                          ),
-                        here ? _playing(context, deck, playing) : _idle(context, poster, length, height),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-        );
+                          if (poster)
+                            ListenableBuilder(
+                              key: const ValueKey('poster'),
+                              listenable: Listenable.merge([deck.loading, deck.framed]),
+                              builder: (context, child) => IgnorePointer(
+                                child: AnimatedOpacity(
+                                  opacity: !here || deck.loading.value != null || !deck.framed.value ? 1 : 0,
+                                  duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Durations.short4,
+                                  curve: Easing.standard,
+                                  child: child,
+                                ),
+                              ),
+                              child: posterImage(),
+                            ),
+                          here ? _playing(context, deck, playing) : _idle(context, poster, length, height),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          );
+        }
+
+        if (mine && a.aspect == null) {
+          return StreamBuilder<int?>(
+            stream: deck.player.stream.width,
+            initialData: deck.player.state.width,
+            builder: (_, w) => sized(w.data, deck.player.state.height),
+          );
+        }
+        return sized(mine ? deck.player.state.width : null, mine ? deck.player.state.height : null);
       },
     );
   }
@@ -430,7 +449,7 @@ class _VideoViewState extends ConsumerState<VideoView> {
   @override
   void initState() {
     super.initState();
-    _deck.showing(widget.attachment.id);
+    _deck.showing(widget.attachment.id, 'viewer');
     // after this build: the card's view of it rebuilds when the stage moves
     _covered = _deck.stage.value;
     scheduleMicrotask(() => _deck.setStage('viewer'));
@@ -449,7 +468,7 @@ class _VideoViewState extends ConsumerState<VideoView> {
     unawaited(_playing?.cancel());
     final covered = _covered;
     scheduleMicrotask(() => _deck.setStage(covered));
-    _deck.hidden(widget.attachment.id);
+    _deck.hidden(widget.attachment.id, 'viewer');
     super.dispose();
   }
 
@@ -480,8 +499,10 @@ class _VideoViewState extends ConsumerState<VideoView> {
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () => _skip(-10),
         const SingleActivator(LogicalKeyboardKey.arrowRight): () => _skip(10),
       },
-      child: MouseRegion(
-        onHover: (_) => _poke(),
+      child: Focus(
+        autofocus: true,
+        child: MouseRegion(
+          onHover: (_) => _poke(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _shown && _deck.player.state.playing ? setState(() => _shown = false) : _poke(),
@@ -596,6 +617,7 @@ class _VideoViewState extends ConsumerState<VideoView> {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

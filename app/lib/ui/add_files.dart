@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
 import '../core/protocol.dart';
+import '../core/reminders.dart';
 import '../data/local_files.dart' as files;
 import '../data/media.dart';
 import '../drawing/editor.dart';
@@ -88,7 +90,12 @@ Future<List<NewFile>> pickFrom(BuildContext context, AddSource source) async {
       final memo = await _recordVoiceMemo(context);
       return memo == null ? const [] : [memo];
     case AddSource.drawing:
-      final drawn = await openDrawing(context, theme: Theme.of(context));
+      // Adopt a colored note's theme when drawing from a colored note, but
+      // keep the root app surface on uncolored notes (including desktop panes).
+      final root = Theme.of(Navigator.of(context, rootNavigator: true).context);
+      final local = Theme.of(context);
+      final adopt = local.colorScheme.primary != root.colorScheme.primary ? local : null;
+      final drawn = await openDrawing(context, theme: adopt);
       return drawn == null ? const [] : [drawn];
     case AddSource.file:
       return Future.wait((await FilePicker.pickFiles()).map(_fromPicked));
@@ -153,34 +160,132 @@ class AddButton extends StatelessWidget {
   }
 }
 
+/// Tells the user when one or more files exceeded [maxAttachmentSize].
+void reportTooBig(List<String> names) {
+  if (names.isEmpty) return;
+  showMessage(
+    names.length == 1
+        ? '${names.first} is over the ${maxAttachmentSize >> 20} MB limit'
+        : '${names.length} files are over the ${maxAttachmentSize >> 20} MB limit',
+  );
+}
+
 /// Queues [picked] on [note] and says which files were too large.
 Future<void> attachTo(BuildContext context, String note, List<NewFile> picked) async {
   if (picked.isEmpty) return;
   final c = ProviderScope.containerOf(context);
-  final tooBig = await attachFiles(c.read(replicaProvider), c.read(engineProvider), note, picked);
-  if (tooBig.isNotEmpty) {
-    showMessage(
-      tooBig.length == 1
-          ? '${tooBig.first} is over the ${maxAttachmentSize >> 20} MB limit'
-          : '${tooBig.length} files are over the ${maxAttachmentSize >> 20} MB limit',
-    );
-  }
+  reportTooBig(await attachFiles(c.read(replicaProvider), c.read(engineProvider), note, picked));
 }
 
-/// A new note holding [picked], opened.
+/// A new note holding [picked], opened. Oversized files are reported without
+/// creating an empty note if none remain.
 Future<void> newNoteWithFiles(BuildContext context, List<NewFile> picked) async {
   if (picked.isEmpty) return;
+  final valid = [for (final f in picked) if (f.size <= maxAttachmentSize) f];
+  reportTooBig([for (final f in picked) if (f.size > maxAttachmentSize) f.name]);
+  if (valid.isEmpty) return;
   final engine = ProviderScope.containerOf(context).read(engineProvider);
   if (engine == null) return;
   final id = randomId();
-  final label = newNoteDefaults.value.label;
+  final defaults = newNoteDefaults.value;
+  final remindAt = defaults.remind ? reminderPresets(DateTime.now()).first.at : null;
   await engine.edit([
     engine.op(Collections.notes, id, 'kind', 'text'),
-    if (label != null) engine.op(Collections.noteState, id, 'labels', [label]),
+    if (defaults.label != null) engine.op(Collections.noteState, id, 'labels', [defaults.label!]),
+    if (remindAt != null) engine.op(Collections.noteState, id, 'reminder', reminderWire(remindAt)),
   ]);
   if (!context.mounted) return;
-  await attachTo(context, id, picked);
+  await attachTo(context, id, valid);
   if (context.mounted) await openNote(context, '/note/$id');
+}
+
+/// Wraps [child] in a desktop/web file drop target with a consistent
+/// primary-container overlay and safe file reading (skipping unreadable items
+/// such as dropped folders, and falling back to bytes when a path is empty).
+class FileDropZone extends StatefulWidget {
+  const FileDropZone({
+    super.key,
+    required this.enabled,
+    required this.label,
+    required this.onDrop,
+    required this.child,
+    this.margin = const EdgeInsets.all(12),
+    this.radius = 20,
+  });
+
+  final bool enabled;
+  final String label;
+  final Future<void> Function(List<NewFile> files) onDrop;
+  final Widget child;
+  final EdgeInsets margin;
+  final double radius;
+
+  @override
+  State<FileDropZone> createState() => _FileDropZoneState();
+}
+
+class _FileDropZoneState extends State<FileDropZone> {
+  bool _dropping = false;
+
+  @override
+  void didUpdateWidget(FileDropZone old) {
+    super.didUpdateWidget(old);
+    if (!widget.enabled && _dropping) _dropping = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return DropTarget(
+      enable: widget.enabled,
+      onDragEntered: (_) => setState(() => _dropping = true),
+      onDragExited: (_) => setState(() => _dropping = false),
+      onDragDone: (d) async {
+        setState(() => _dropping = false);
+        final picked = <NewFile>[];
+        var skipped = 0;
+        for (final f in d.files) {
+          try {
+            if (f.path.isEmpty) {
+              final bytes = await f.readAsBytes();
+              picked.add((name: f.name, size: bytes.length, path: null, bytes: bytes));
+            } else {
+              picked.add((name: f.name, size: await f.length(), path: f.path, bytes: null));
+            }
+          } catch (_) {
+            skipped++;
+          }
+        }
+        if (skipped > 0) {
+          showMessage(skipped == 1 ? "Couldn't read dropped item" : "Couldn't read $skipped dropped items");
+        }
+        if (mounted && picked.isNotEmpty) await widget.onDrop(picked);
+      },
+      child: Stack(
+        children: [
+          widget.child,
+          if (_dropping)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Container(
+                  margin: widget.margin,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(widget.radius),
+                    border: Border.all(color: theme.colorScheme.primary, width: 2),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    widget.label,
+                    style: theme.textTheme.titleMediumEmphasized?.copyWith(color: theme.colorScheme.onPrimaryContainer),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Records a voice memo: a dialog on expanded windows, a bottom sheet on
@@ -199,7 +304,7 @@ class _MemoRecorder extends StatefulWidget {
 
 class _MemoRecorderState extends State<_MemoRecorder> {
   final _rec = AudioRecorder();
-  final _started = DateTime.now();
+  DateTime? _started;
   Timer? _tick;
   StreamSubscription<Amplitude>? _levels;
   double _level = 0;
@@ -216,9 +321,10 @@ class _MemoRecorderState extends State<_MemoRecorder> {
   Future<void> _start() async {
     try {
       if (!await _rec.hasPermission()) {
-        setState(() => _error = 'chit needs the microphone to record.');
+        if (mounted) setState(() => _error = 'chit needs the microphone to record.');
         return;
       }
+      if (!mounted) return;
       // AAC in m4a where the platform has it; Opus, then WAV, otherwise
       var encoder = AudioEncoder.aacLc;
       for (final (e, ext) in [(AudioEncoder.aacLc, 'm4a'), (AudioEncoder.opus, 'ogg'), (AudioEncoder.wav, 'wav')]) {
@@ -228,12 +334,21 @@ class _MemoRecorderState extends State<_MemoRecorder> {
           break;
         }
       }
+      if (!mounted) return;
       await _rec.start(RecordConfig(encoder: encoder, numChannels: 1), path: await files.recordingPath(_ext));
+      if (!mounted) {
+        unawaited(_rec.stop());
+        return;
+      }
+      _started = DateTime.now();
       _levels = _rec.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
         // dBFS to 0..1 over a 50 dB range
         if (mounted) setState(() => _level = ((a.current + 50) / 50).clamp(0.0, 1.0));
       });
-      _tick = Timer.periodic(const Duration(milliseconds: 250), (_) => setState(() {}));
+      _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+        if (mounted) setState(() {});
+      });
+      setState(() {});
     } catch (e) {
       if (mounted) setState(() => _error = "Couldn't start recording.");
     }
@@ -243,22 +358,28 @@ class _MemoRecorderState extends State<_MemoRecorder> {
     setState(() => _saving = keep);
     _tick?.cancel();
     await _levels?.cancel();
-    final where = await _rec.stop();
-    if (!mounted) return;
-    if (!keep || where == null || where.isEmpty) {
+    try {
+      final where = await _rec.stop();
+      if (!mounted) return;
+      if (!keep || where == null || where.isEmpty) {
+        Navigator.pop(context);
+        return;
+      }
+      final now = DateTime.now();
+      final name = '$voiceMemoName, ${DateFormatLite.stamp(now)}.$_ext';
+      if (kIsWeb) {
+        // the web recorder hands back a blob URL
+        final bytes = (await http.get(Uri.parse(where))).bodyBytes;
+        if (mounted) Navigator.pop(context, (name: name, size: bytes.length, path: null, bytes: bytes) as NewFile);
+        return;
+      }
+      final size = await files.sizeOf(where);
+      if (mounted) Navigator.pop(context, (name: name, size: size, path: where, bytes: null) as NewFile);
+    } catch (_) {
+      if (!mounted) return;
+      showMessage("Couldn't save the recording");
       Navigator.pop(context);
-      return;
     }
-    final now = DateTime.now();
-    final name = '$voiceMemoName, ${DateFormatLite.stamp(now)}.$_ext';
-    if (kIsWeb) {
-      // the web recorder hands back a blob URL
-      final bytes = (await http.get(Uri.parse(where))).bodyBytes;
-      if (mounted) Navigator.pop(context, (name: name, size: bytes.length, path: null, bytes: bytes) as NewFile);
-      return;
-    }
-    final size = await files.sizeOf(where);
-    if (mounted) Navigator.pop(context, (name: name, size: size, path: where, bytes: null) as NewFile);
   }
 
   @override
@@ -273,7 +394,7 @@ class _MemoRecorderState extends State<_MemoRecorder> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final elapsed = DateTime.now().difference(_started);
+    final elapsed = _started == null ? Duration.zero : DateTime.now().difference(_started!);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: ConstrainedBox(

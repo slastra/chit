@@ -84,17 +84,19 @@ class _InviteFormState extends ConsumerState<_InviteForm> {
     final email = _email.text.trim();
     final sharing = widget.note.isNotEmpty;
 
+    final noteRef = widget.noteTitle.trim().isEmpty ? 'This note' : '“${widget.noteTitle.trim()}”';
+    final noteRefLower = widget.noteTitle.trim().isEmpty ? 'this note' : '“${widget.noteTitle.trim()}”';
     final String title;
     final String body;
     if (done == null) {
       title = sharing ? 'Invite to chit and share' : 'Invite someone';
       body = sharing
-          ? 'They’ll get an email with a link to join. “${widget.noteTitle}” is shared with them once they do.'
+          ? 'They’ll get an email with a link to join. $noteRef is shared with them once they do.'
           : 'They’ll get an email with a link to join your chit.';
     } else if (done.existing) {
       title = sharing ? 'Shared' : 'Already here';
       body = sharing
-          ? '$email already has a chit account, so “${widget.noteTitle}” is shared with them now.'
+          ? '$email already has a chit account, so $noteRefLower is shared with them now.'
           : '$email already has a chit account. Share a note with them from its Share menu.';
     } else {
       title = done.emailed ? 'Invite sent' : 'Send them this link';

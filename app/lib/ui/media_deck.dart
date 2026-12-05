@@ -69,20 +69,31 @@ final class MediaDeck {
     }
   }
 
-  /// How many views show each video, so one whose last view goes away (a
-  /// card scrolled off, the viewer closed) is paused, not heard unseen.
-  final _views = <String, int>{};
+  /// How many views show each video per place ("card", "note", "viewer"), so
+  /// closing the place where a video is actively staged (e.g. closing the
+  /// desktop side pane while the card is still mounted) pauses it instead of
+  /// leaving unstoppable audio playing unseen.
+  final _views = <(String, String), int>{};
 
-  void showing(String id) => _views[id] = (_views[id] ?? 0) + 1;
+  void showing(String id, [String place = '']) {
+    final key = (id, place);
+    _views[key] = (_views[key] ?? 0) + 1;
+  }
 
-  void hidden(String id) {
-    final n = (_views[id] ?? 1) - 1;
+  void hidden(String id, [String place = '']) {
+    final key = (id, place);
+    final n = (_views[key] ?? 1) - 1;
     if (n > 0) {
-      _views[id] = n;
+      _views[key] = n;
       return;
     }
-    _views.remove(id);
-    if (current.value == id) unawaited(player.pause());
+    _views.remove(key);
+    if (current.value != id) return;
+    if (place.isNotEmpty && stage.value == place) {
+      setStage(null);
+      return;
+    }
+    if (!_views.keys.any((k) => k.$1 == id)) unawaited(player.pause());
   }
 
   /// Counts the starts, so a slow one overtaken by another (or by [stop])
@@ -194,6 +205,7 @@ class SeekBar extends StatefulWidget {
 
 class _SeekBarState extends State<SeekBar> with TickerProviderStateMixin {
   double? _dragging;
+  bool _pointerDragging = false;
 
   // one wavelength a second; the amplitude comes and goes
   late final _wave = AnimationController(vsync: this, duration: const Duration(seconds: 1));
@@ -248,46 +260,61 @@ class _SeekBarState extends State<SeekBar> with TickerProviderStateMixin {
       context,
     ).textTheme.labelMedium?.copyWith(color: widget.color, fontFeatures: const [FontFeature.tabularFigures()]);
     return StreamBuilder(
-      stream: p.stream.position,
-      initialData: p.state.position,
-      builder: (context, pos) {
-        final total = p.state.duration;
-        final ms = total.inMilliseconds.toDouble();
-        final at = _dragging ?? (ms == 0 ? 0.0 : (pos.data!.inMilliseconds / ms).clamp(0.0, 1.0));
-        return Row(
-          children: [
-            Text(formatDuration(Duration(milliseconds: (at * ms).round())), style: style),
-            Expanded(
-              child: AnimatedBuilder(
-                animation: Listenable.merge([_wave, _swell]),
-                builder: (context, _) => SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 4,
-                    trackGap: 6,
-                    thumbSize: const WidgetStatePropertyAll(Size(4, 28)),
-                    trackShape: WavyTrackShape(phase: _wave.value, swell: Curves.easeInOut.transform(_swell.value)),
-                  ),
-                  child: Slider(
-                    value: at,
-                    onChangeStart: (_) {
-                      _dragging = at;
-                      _move(false);
-                    },
-                    onChanged: ms == 0 ? null : (v) => setState(() => _dragging = v),
-                    onChangeEnd: (v) async {
-                      await p.seek(Duration(milliseconds: (v * ms).round()));
-                      if (!mounted) return;
-                      setState(() => _dragging = null);
-                      _move(p.state.playing);
-                    },
+      stream: p.stream.duration,
+      initialData: p.state.duration,
+      builder: (context, dur) => StreamBuilder(
+        stream: p.stream.position,
+        initialData: p.state.position,
+        builder: (context, pos) {
+          final total = dur.data ?? p.state.duration;
+          final ms = total.inMilliseconds.toDouble();
+          final at = _dragging ?? (ms == 0 ? 0.0 : (pos.data!.inMilliseconds / ms).clamp(0.0, 1.0));
+          return Row(
+            children: [
+              Text(formatDuration(Duration(milliseconds: (at * ms).round())), style: style),
+              Expanded(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([_wave, _swell]),
+                  builder: (context, _) => SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 4,
+                      trackGap: 6,
+                      thumbSize: const WidgetStatePropertyAll(Size(4, 28)),
+                      trackShape: WavyTrackShape(phase: _wave.value, swell: Curves.easeInOut.transform(_swell.value)),
+                    ),
+                    child: Slider(
+                      value: at,
+                      onChangeStart: (_) {
+                        _pointerDragging = true;
+                        _dragging = at;
+                        _move(false);
+                      },
+                      onChanged: ms == 0
+                          ? null
+                          : (v) {
+                              if (_pointerDragging) {
+                                setState(() => _dragging = v);
+                              } else {
+                                // Keyboard arrow adjustment: seek immediately without locking _dragging.
+                                unawaited(p.seek(Duration(milliseconds: (v * ms).round())));
+                              }
+                            },
+                      onChangeEnd: (v) async {
+                        _pointerDragging = false;
+                        await p.seek(Duration(milliseconds: (v * ms).round()));
+                        if (!mounted) return;
+                        setState(() => _dragging = null);
+                        _move(p.state.playing);
+                      },
+                    ),
                   ),
                 ),
               ),
-            ),
-            Text(formatDuration(total), style: style),
-          ],
-        );
-      },
+              Text(formatDuration(total), style: style),
+            ],
+          );
+        },
+      ),
     );
   }
 }

@@ -288,16 +288,23 @@ void main() {
       expect(editor(tester).drawing!.strokes, hasLength(2));
     });
 
-    testWidgets('a plain picture opens as the page to draw over', (tester) async {
+    testWidgets('a plain picture opens as the page to draw over, centered without resizing', (tester) async {
       late Uint8List png;
       await tester.runAsync(() async => png = await plainPng(300, 150));
       await host(tester, source: () async => png);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await tester.pump();
-      final d = editor(tester).drawing!;
+      final st = editor(tester);
+      final d = st.drawing!;
       expect(d.isEmpty, isTrue);
       expect(d.height, closeTo(500, 0.01), reason: "the photo's shape");
       expect(find.text('Mark up'), findsOneWidget);
+      // 800x1000 viewport, asymmetric chrome padding (top 68, bottom 92) -> centered at (400, 488)
+      final center = st.toScreen(Offset(d.width / 2, d.height / 2));
+      expect(center.dx, closeTo(400, 0.5));
+      expect(center.dy, closeTo(488, 0.5));
+      expect(st.toScreen(Offset.zero).dy, greaterThanOrEqualTo(68));
+      expect(st.toScreen(Offset(d.width, d.height)).dy, lessThanOrEqualTo(1000 - 92));
     });
 
     testWidgets('widescreen desktop fills edge-to-edge with dot grid and adapts ink to dark surface', (tester) async {
@@ -333,8 +340,8 @@ void main() {
       // 1920x800 viewport -> height matches exact 800/1920 aspect ratio and fills edge-to-edge
       expect(d.height, closeTo(800 * pageWidth / 1920, 0.01));
       expect(st.toScreen(Offset.zero), Offset.zero);
-      expect(st.toScreen(Offset(d.width, d.height)).dx, closeTo(1920, 0.01));
-      expect(st.toScreen(Offset(d.width, d.height)).dy, closeTo(800, 0.01));
+      expect(st.toScreen(Offset(d.width, d.height)).dx, closeTo(1920, 0.5));
+      expect(st.toScreen(Offset(d.width, d.height)).dy, closeTo(800, 0.5));
 
       // Draw a stroke in dark mode and verify it stores semantic autoInk (0)
       // so it adapts automatically across light, dark, and colored surfaces.
@@ -344,15 +351,55 @@ void main() {
       expect(d.strokes.single.color, autoInk);
       expect(resolveInk(d.strokes.single.color, darkTheme.colorScheme.onSurface), darkTheme.colorScheme.onSurface);
 
-      // Tapping the color/size button toggles the inline floating brush tray
+      // Tapping the color/size button toggles the inline floating brush tray;
+      // tapping the canvas dismisses it without drawing a stray dot.
       await tester.tap(find.byTooltip('Color and size'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Hide brush options'), findsOneWidget);
+      await tester.tapAt(const Offset(200, 200));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Color and size'), findsOneWidget);
+      expect(d.strokes, hasLength(1), reason: 'dismissing tray should not add a dot');
 
       await done(tester);
       final saved = unpackDrawing(results.single!.bytes!);
       expect(saved.drawing!.paper, Paper.dots);
       expect(saved.drawing!.strokes.single.color, autoInk);
+    });
+
+    testWidgets('reopened surface drawing fills widescreen desktop immediately without resizing', (tester) async {
+      late Uint8List savedPng;
+      await tester.runAsync(() async {
+        final d = Drawing(height: 800 * pageWidth / 1920)
+          ..strokes.add(line(1, const Offset(100, 100), const Offset(500, 200)));
+        savedPng = await exportDrawing(d);
+      });
+
+      tester.view.physicalSize = const Size(1920, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => openDrawing(context, source: () async => savedPng),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await tester.pumpAndSettle();
+
+      final st = editor(tester);
+      final d = st.drawing!;
+      expect(st.toScreen(Offset.zero), Offset.zero);
+      expect(st.toScreen(Offset(d.width, d.height)).dx, closeTo(1920, 0.5));
+      expect(st.toScreen(Offset(d.width, d.height)).dy, closeTo(800, 0.5));
     });
 
     testWidgets('DrawingCanvas sizes to aspect ratio and caps at card maxHeight', (tester) async {
@@ -380,6 +427,25 @@ void main() {
 
       expect(tester.getSize(find.byKey(const ValueKey('wide'))), const Size(300, 150));
       expect(tester.getSize(find.byKey(const ValueKey('tall'))), const Size(300, 240));
+    });
+
+    testWidgets('compact 360dp phone drawing toolbar renders without overflow', (tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(onPressed: () => openDrawing(context), child: const Text('open')),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 }

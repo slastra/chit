@@ -180,7 +180,7 @@ class NavRail extends ConsumerWidget {
     // intermediate widths (and fighting a detail pane opening beside it)
     return SizedBox(
       width: width,
-      child: ColoredBox(
+      child: Material(
         color: scheme.surface,
         child: Semantics(container: true, label: 'Navigation', child: content),
       ),
@@ -188,7 +188,7 @@ class NavRail extends ConsumerWidget {
   }
 }
 
-class _RailItem extends StatelessWidget {
+class _RailItem extends StatefulWidget {
   const _RailItem({
     required this.collapsed,
     required this.icon,
@@ -205,9 +205,20 @@ class _RailItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_RailItem> createState() => _RailItemState();
+}
+
+class _RailItemState extends State<_RailItem> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final selected = widget.selected;
+    final collapsed = widget.collapsed;
     final overlay = WidgetStateProperty.resolveWith(
       (s) => scheme.onSecondaryContainer.withValues(
         alpha: s.contains(WidgetState.pressed) ? 0.1 : (s.contains(WidgetState.hovered) ? 0.08 : 0.1),
@@ -222,17 +233,25 @@ class _RailItem extends StatelessWidget {
         final iconColor = Color.lerp(scheme.onSurfaceVariant, scheme.onSecondaryContainer, f)!;
         final labelColor = Color.lerp(scheme.onSurfaceVariant, scheme.secondary, f)!;
         final bg = Color.lerp(Colors.transparent, scheme.secondaryContainer, f)!;
-        final glyph = Icon(selected ? (selectedIcon ?? icon) : icon, size: 24, color: iconColor);
+        final glyph = Icon(selected ? (widget.selectedIcon ?? widget.icon) : widget.icon, size: 24, color: iconColor);
+        final stateTint = _pressed
+            ? iconColor.withValues(alpha: 0.12)
+            : (_focused
+                  ? iconColor.withValues(alpha: 0.10)
+                  : (_hovered ? iconColor.withValues(alpha: 0.08) : Colors.transparent));
 
         if (collapsed) {
-          // the indicator alone takes the ink; the whole item takes the tap
+          // the indicator alone shows the state layer; the whole item takes the tap
           return Semantics(
             button: true,
             selected: selected,
-            label: label,
+            label: widget.label,
             excludeSemantics: true,
             child: InkWell(
-              onTap: onTap,
+              onTap: widget.onTap,
+              onHover: (v) => setState(() => _hovered = v),
+              onHighlightChanged: (v) => setState(() => _pressed = v),
+              onFocusChange: (v) => setState(() => _focused = v),
               customBorder: const StadiumBorder(),
               overlayColor: const WidgetStatePropertyAll(Colors.transparent),
               child: ConstrainedBox(
@@ -260,13 +279,19 @@ class _RailItem extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            AnimatedContainer(
+                              duration: Durations.short2,
+                              width: 56,
+                              height: 32,
+                              decoration: ShapeDecoration(shape: const StadiumBorder(), color: stateTint),
+                            ),
                             glyph,
                           ],
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        label,
+                        widget.label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
@@ -292,7 +317,7 @@ class _RailItem extends StatelessWidget {
                 shape: const StadiumBorder(),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: onTap,
+                  onTap: widget.onTap,
                   overlayColor: overlay,
                   child: SizedBox(
                     height: 56,
@@ -305,7 +330,7 @@ class _RailItem extends StatelessWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              label,
+                              widget.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: (selected ? theme.textTheme.labelLargeEmphasized : theme.textTheme.labelLarge)

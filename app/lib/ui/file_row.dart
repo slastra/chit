@@ -73,10 +73,10 @@ class _PdfFirstPage extends ConsumerStatefulWidget {
 }
 
 class _PdfFirstPageState extends ConsumerState<_PdfFirstPage> {
-  // fetched once, not on every rebuild of the row (an upload's progress
-  // rebuilds it many times a second)
+  // fetched once per attachment/pending transition, not on every upload tick
   Future<String?>? _file;
   Media? _media;
+  String _key = '';
 
   @override
   Widget build(BuildContext context) {
@@ -88,8 +88,10 @@ class _PdfFirstPageState extends ConsumerState<_PdfFirstPage> {
       child: Container(width: 40, height: 52, color: scheme.secondaryContainer, child: child),
     );
     if (media == null || !files.hasFiles) return frame(fallback);
-    if (media != _media) {
+    final key = '${widget.attachment.id}/${widget.attachment.pending}';
+    if (media != _media || key != _key) {
       _media = media;
+      _key = key;
       _file = media.file(widget.attachment);
     }
     return frame(

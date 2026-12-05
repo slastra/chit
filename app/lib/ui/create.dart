@@ -208,10 +208,10 @@ class _NewNoteSplitButtonState extends State<NewNoteSplitButton> {
             builder: (context, inner) => FilledButton.icon(
               statesController: _leading,
               style: style(
-                BorderRadius.horizontal(
-                  left: const Radius.circular(_outer),
-                  right: Radius.circular(inner.clamp(0, _outer)),
-                ),
+                BorderRadiusDirectional.horizontal(
+                  start: const Radius.circular(_outer),
+                  end: Radius.circular(inner.clamp(0, _outer)),
+                ).resolve(Directionality.of(context)),
                 padding: const EdgeInsets.symmetric(horizontal: 24),
               ),
               onPressed: () => startNote(context, NewKind.note),
@@ -238,26 +238,29 @@ class _NewNoteSplitButtonState extends State<NewNoteSplitButton> {
           builder: (context, menu, _) => SpringValue(
             target: _open ? _outer : (_active(_trailing.value) ? _innerActive : _inner),
             spring: Springs.expressiveFastSpatial,
-            builder: (context, inner) => Semantics(
-              expanded: _open,
-              child: FilledButton(
-                statesController: _trailing,
-                style: style(
-                  BorderRadius.horizontal(
-                    left: Radius.circular(inner.clamp(0, _outer)),
-                    right: const Radius.circular(_outer),
+            builder: (context, inner) => Tooltip(
+              message: 'More ways to start',
+              child: Semantics(
+                expanded: _open,
+                child: FilledButton(
+                  statesController: _trailing,
+                  style: style(
+                    BorderRadiusDirectional.horizontal(
+                      start: Radius.circular(inner.clamp(0, _outer)),
+                      end: const Radius.circular(_outer),
+                    ).resolve(Directionality.of(context)),
+                    padding: const EdgeInsets.symmetric(horizontal: 15),
+                    // checked: a pressed-strength state layer stays on
+                    background: _open ? Color.alphaBlend(scheme.onPrimary.withValues(alpha: 0.1), scheme.primary) : null,
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 15),
-                  // checked: a pressed-strength state layer stays on
-                  background: _open ? Color.alphaBlend(scheme.onPrimary.withValues(alpha: 0.1), scheme.primary) : null,
-                ),
-                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                child: SpringValue(
-                  target: _open ? 0.5 : 0,
-                  spring: Springs.expressiveFastSpatial,
-                  builder: (context, turns) => Transform.rotate(
-                    angle: turns * 2 * 3.141592653589793,
-                    child: Icon(Icons.keyboard_arrow_down, size: 26, semanticLabel: 'More ways to start'),
+                  onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                  child: SpringValue(
+                    target: _open ? 0.5 : 0,
+                    spring: Springs.expressiveFastSpatial,
+                    builder: (context, turns) => Transform.rotate(
+                      angle: turns * 2 * 3.141592653589793,
+                      child: const Icon(Icons.keyboard_arrow_down, size: 26),
+                    ),
                   ),
                 ),
               ),

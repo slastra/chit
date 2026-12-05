@@ -8,8 +8,9 @@ import '../core/protocol.dart';
 import '../data/replica.dart';
 import '../state/providers.dart';
 import 'attachments.dart';
-import 'note_routes.dart';
 import 'expressive.dart';
+import 'layout.dart';
+import 'note_routes.dart';
 import 'theme.dart';
 
 /// The mini player's height, without its margin.
@@ -200,12 +201,13 @@ Future<void> showAudioPlayer(BuildContext context, Attachment audio) async {
   if (deck.current.value != audio.id && media != null) unawaited(deck.toggle(audio, media));
   _expanded.value = true;
   try {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheet) => AudioPlayerView(audio: audio),
+    await showAdaptive<void>(
+      context,
+      maxHeight: 560,
+      build: (_, _) => Padding(
+        padding: EdgeInsets.only(top: isExpanded(context) ? 24 : 0),
+        child: AudioPlayerView(audio: audio),
+      ),
     );
   } finally {
     _expanded.value = false;
@@ -226,7 +228,11 @@ class AudioPlayerView extends ConsumerWidget {
     final lib = ref.watch(libraryProvider).value ?? Library.empty;
     final note = lib.note(audio.note);
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.space): () => togglePlayback(ref, audio)},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.space): () => togglePlayback(ref, audio),
+        const SingleActivator(LogicalKeyboardKey.arrowLeft): () => unawaited(ref.read(mediaDeckProvider).skip(-10)),
+        const SingleActivator(LogicalKeyboardKey.arrowRight): () => unawaited(ref.read(mediaDeckProvider).skip(10)),
+      },
       child: Focus(
         autofocus: true,
         child: SafeArea(

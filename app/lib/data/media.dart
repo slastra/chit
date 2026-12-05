@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
+
 import '../core/protocol.dart';
 import 'api.dart';
-import 'local_files.dart';
-import 'local_files.dart' as files show localUrl;
+import 'local_files.dart' as files;
 import 'replica.dart';
 
 /// The largest file an attachment may hold (the server's
@@ -68,21 +69,21 @@ final class Media {
     bool poster = false,
     void Function(double fraction)? onProgress,
   }) async {
-    if (!hasFiles) return null;
+    if (!files.hasFiles) return null;
     if (poster) {
       if (a.poster.isEmpty) return null;
-      final path = await cachePath('poster-${thumb ?? 'file'}', a.id, a.poster);
-      if (await cached(path) case final hit?) return hit;
+      final path = await files.cachePath('poster-${thumb ?? 'file'}', a.id, a.poster);
+      if (await files.cached(path) case final hit?) return hit;
       return _downloads[path] ??=
-          (() async => saveDownload(path, await api.download(await url(a, thumb: thumb, poster: true))))()
+          (() async => files.saveDownload(path, await api.download(await url(a, thumb: thumb, poster: true))))()
               .whenComplete(() {
                 _downloads.remove(path); // a block: see below
               });
     }
     if (a.pending) return a.local.isEmpty ? null : a.local;
     final variant = a.isImage && thumb != null ? thumb : 'file';
-    final path = await cachePath(variant, a.id, a.name);
-    if (await cached(path) case final hit?) return hit;
+    final path = await files.cachePath(variant, a.id, a.name);
+    if (await files.cached(path) case final hit?) return hit;
     try {
       return await (_downloads[path] ??= _download(a, thumb, variant, path, onProgress).whenComplete(() {
         // a block, not `=> _downloads.remove(path)`: that returns this very
@@ -94,7 +95,7 @@ final class Media {
       if (a.isImage) {
         for (final other in const ['1080x0', 'file', '320x320']) {
           if (other == variant) continue;
-          if (await cached(await cachePath(other, a.id, a.name)) case final hit?) return hit;
+          if (await files.cached(await files.cachePath(other, a.id, a.name)) case final hit?) return hit;
         }
       }
       rethrow;
@@ -111,7 +112,7 @@ final class Media {
     final body = await api.download(await url(a, thumb: thumb));
     var got = 0;
     final total = variant == 'file' ? a.size : 0;
-    return saveDownload(
+    return files.saveDownload(
       path,
       body.map((chunk) {
         got += chunk.length;
@@ -119,6 +120,24 @@ final class Media {
         return chunk;
       }),
     );
+  }
+
+  /// The attachment's original bytes across every platform and upload state
+  /// (native local/cached file, web pending Blob/IndexedDB, or streamed download).
+  /// Returns null only when a pending or native file is not available locally.
+  Future<Uint8List?> readBytes(Attachment a) async {
+    if (files.hasFiles) {
+      final path = await file(a);
+      return path == null ? null : files.readBytes(path);
+    }
+    if (a.pending) {
+      final url = await localUrl(a);
+      return url != null ? (await http.get(Uri.parse(url))).bodyBytes : pendingBytes(a);
+    }
+    final stream = await api.download(await url(a));
+    final out = BytesBuilder(copy: false);
+    await stream.forEach(out.add);
+    return out.takeBytes();
   }
 
   /// Where a file still waiting to upload can be shown or played from: its

@@ -35,7 +35,7 @@ Future<PastedImage?> clipboardImage({bool textWins = false}) async {
   if (textWins && offered.any((t) => t == 'text/plain' || t.startsWith('text/plain;') || t == 'UTF8_STRING')) {
     return null;
   }
-  final type = offered.firstWhere((t) => t.startsWith('image/'), orElse: () => '');
+  final type = _pickImageType(offered);
   if (type.isEmpty) return null;
   try {
     final r = await Process.run('wl-paste', ['--no-newline', '--type', type], stdoutEncoding: null);
@@ -59,7 +59,15 @@ Future<bool> clipboardHasImage() async {
     }
   }
   if (!_wayland) return false;
-  return (await _waylandTypes())?.any((t) => t.startsWith('image/')) ?? false;
+  return _pickImageType(await _waylandTypes() ?? const []).isNotEmpty;
+}
+
+/// Prefers raster formats that Chit renders as images over SVG/BMP.
+String _pickImageType(List<String> offered) {
+  for (final preferred in const ['image/png', 'image/jpeg', 'image/webp', 'image/gif']) {
+    if (offered.contains(preferred)) return preferred;
+  }
+  return offered.firstWhere((t) => t.startsWith('image/') && t != 'image/svg+xml', orElse: () => '');
 }
 
 /// What the Wayland clipboard offers; null without wl-paste or a selection.

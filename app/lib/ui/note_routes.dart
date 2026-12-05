@@ -26,10 +26,12 @@ String? openNoteId(GoRouter router) {
 
 /// Opens the note at [location] (`/note/<id>`, `/note/new?...`). Beside the
 /// board there is one detail pane: a note opened while another is open
-/// takes its place.
+/// takes its place; tapping the note already in the pane is a no-op.
 Future<void> openNote(BuildContext context, String location) async {
   final router = GoRouter.of(context);
-  if (isExpandedWidth(MediaQuery.sizeOf(context).width) && openNoteId(router) != null) {
+  final open = openNoteId(router);
+  if (open != null && location == '/note/$open') return;
+  if (isExpandedWidth(MediaQuery.sizeOf(context).width) && open != null) {
     // the pane stays where it is; only what is in it changes
     _paneSwap = true;
     router.pushReplacement(location);
@@ -41,6 +43,70 @@ Future<void> openNote(BuildContext context, String location) async {
 /// Set by [openNote] when a note takes the place of the one in the pane:
 /// the next pane route swaps in rather than arriving.
 bool _paneSwap = false;
+
+/// Tracks whether the topmost route is a non-modal desktop detail pane so
+/// [HomePage] knows when the board beside it is live (for shortcuts and
+/// file drops) vs covered by a fullscreen note, viewer, or modal dialog.
+class _NotePaneTracker extends ChangeNotifier {
+  _NoteRoute? _route;
+  bool _expanded = false;
+
+  bool get isPaneTop => _route != null && _route!.isCurrent && _expanded;
+
+  void _attach(_NoteRoute r, bool expanded) {
+    _route = r;
+    _expanded = expanded;
+    _notifyLater();
+  }
+
+  void _detach(_NoteRoute r) {
+    if (_route != r) return;
+    _route = null;
+    _expanded = false;
+    _notifyLater();
+  }
+
+  void _setExpanded(_NoteRoute r, bool expanded) {
+    if (_route != r || _expanded == expanded) return;
+    _expanded = expanded;
+    _notifyLater();
+  }
+
+  void _changed() => _notifyLater();
+
+  bool _pending = false;
+  void _notifyLater() {
+    if (_pending) return;
+    _pending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pending = false;
+      notifyListeners();
+    });
+  }
+}
+
+final _paneTracker = _NotePaneTracker();
+
+/// Notifies whenever the desktop detail pane opens, closes, resizes across
+/// the 840dp breakpoint, or is covered/uncovered by another route.
+Listenable get notePaneListenable => _paneTracker;
+
+/// Whether a desktop detail pane is currently the topmost route (so the
+/// board beside it is visible and interactive).
+bool get isNotePaneTop => _paneTracker.isPaneTop;
+
+/// Whether the enclosing [NoteRoutePage] is currently presenting its note in
+/// the desktop side pane rather than fullscreen.
+class NotePaneScope extends InheritedWidget {
+  const NotePaneScope({super.key, required this.inPane, required super.child});
+  final bool inPane;
+
+  static bool? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<NotePaneScope>()?.inPane;
+
+  @override
+  bool updateShouldNotify(NotePaneScope old) => old.inPane != inPane;
+}
 
 // ---- where notes open from -------------------------------------------------------
 
@@ -122,44 +188,148 @@ class _NoteOriginState extends State<NoteOrigin> {
   Widget build(BuildContext context) => widget.child;
 }
 
-// ---- the whole window: a container transform ---------------------------------
+// ---- adaptive note route (fullscreen container transform OR side pane) -------
 
-/// A note as the whole window, grown out of [origin]'s place on screen.
-class NoteOpenPage extends Page<void> {
-  const NoteOpenPage({super.key, required this.origin, required this.child});
+/// A single adaptive note page that switches cleanly between the fullscreen
+/// container transform (<840dp) and the desktop detail pane (>=840dp) without
+/// unmounting [child] when the window crosses the 840dp breakpoint.
+class NoteRoutePage extends Page<void> {
+  const NoteRoutePage({super.key, required this.origin, required this.child});
 
   /// A [NoteOrigins] id: the note's, or [NoteOrigins.fresh].
   final String origin;
   final Widget child;
 
   @override
-  Route<void> createRoute(BuildContext context) => _NoteOpenRoute(this);
+  Route<void> createRoute(BuildContext context) {
+    final swap = _paneSwap;
+    _paneSwap = false;
+    return _NoteRoute(this, swap: swap);
+  }
 }
 
-class _NoteOpenRoute extends PageRoute<void> {
-  _NoteOpenRoute(NoteOpenPage page) : super(settings: page);
+class _NoteRoute extends PageRoute<void> {
+  _NoteRoute(NoteRoutePage page, {required this.swap}) : super(settings: page);
 
-  NoteOpenPage get _page => settings as NoteOpenPage;
+  /// Taking the place of the note already in the pane: the pane itself does
+  /// not move and its content fades through.
+  final bool swap;
+
+  /// Keeps [NotePage]'s State alive when reparenting between fullscreen and
+  /// the desktop detail pane across the 840dp breakpoint.
+  final _childKey = GlobalKey();
+  bool _lastExpanded = false;
+
+  NoteRoutePage get _page => settings as NoteRoutePage;
 
   @override
-  bool get opaque => true;
+  bool get opaque => false;
   @override
   bool get maintainState => true;
   @override
   Color? get barrierColor => null;
   @override
   String? get barrierLabel => null;
-
-  // Material's container transform: 500ms in on the emphasized curve, a
-  // little quicker out
   @override
-  Duration get transitionDuration => Durations.long2;
-  @override
-  Duration get reverseTransitionDuration => Durations.medium4;
+  bool get barrierDismissible => false;
 
   @override
-  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) =>
-      Semantics(scopesRoute: true, explicitChildNodes: true, child: _page.child);
+  Duration get transitionDuration => _lastExpanded
+      ? (swap ? Durations.medium2 : Durations.medium4)
+      : Durations.long2;
+
+  @override
+  Duration get reverseTransitionDuration => _lastExpanded ? Durations.short4 : Durations.medium4;
+
+  // No modal barrier: in pane mode the board stays interactive; in fullscreen
+  // mode NotePage's opaque Scaffold fills the viewport.
+  @override
+  Widget buildModalBarrier() => const SizedBox.shrink();
+
+  @override
+  TickerFuture didPush() {
+    final ctx = navigator?.context;
+    _lastExpanded = ctx != null && isExpandedWidth(MediaQuery.sizeOf(ctx).width);
+    _paneTracker._attach(this, _lastExpanded);
+    return super.didPush();
+  }
+
+  @override
+  void didChangeNext(Route<dynamic>? nextRoute) {
+    super.didChangeNext(nextRoute);
+    _paneTracker._changed();
+  }
+
+  @override
+  bool didPop(void result) {
+    _paneTracker._detach(this);
+    return super.didPop(result);
+  }
+
+  @override
+  void dispose() {
+    _paneTracker._detach(this);
+    super.dispose();
+  }
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
+    final width = MediaQuery.sizeOf(context).width;
+    final expanded = isExpandedWidth(width);
+    _lastExpanded = expanded;
+    _paneTracker._setExpanded(this, expanded);
+
+    final content = NotePaneScope(
+      inPane: expanded,
+      child: KeyedSubtree(key: _childKey, child: _page.child),
+    );
+    if (!expanded) {
+      return Semantics(scopesRoute: true, explicitChildNodes: true, child: content);
+    }
+
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Padding(
+          // level with the search bar's top, the window's margin at its end
+          padding: const EdgeInsetsDirectional.fromSTEB(0, 8, paneSpacer, paneSpacer),
+          child: SizedBox(
+            width: detailPaneWidth(width),
+            child: Semantics(
+              scopesRoute: true,
+              explicitChildNodes: true,
+              child: Material(
+                color: theme.colorScheme.surfaceContainerHigh,
+                shape: theme.dialogTheme.shape ?? RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+                clipBehavior: Clip.antiAlias,
+                child: !swap
+                    ? content
+                    // fade through: the incoming note fades in and settles
+                    // from 92% scale, after a beat in which the pane is empty
+                    : FadeTransition(
+                        opacity: CurvedAnimation(
+                          parent: animation,
+                          curve: const Interval(0.3, 1, curve: Curves.easeOut),
+                        ),
+                        child: ScaleTransition(
+                          scale: Tween(begin: 0.92, end: 1.0).animate(
+                            CurvedAnimation(
+                              parent: animation,
+                              curve: const Interval(0.3, 1, curve: Easing.emphasizedDecelerate),
+                            ),
+                          ),
+                          alignment: Alignment.topCenter,
+                          child: content,
+                        ),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget buildTransitions(
@@ -167,10 +337,26 @@ class _NoteOpenRoute extends PageRoute<void> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) => _BackGesture(
-    route: this,
-    child: _ContainerTransform(animation: animation, origin: _page.origin, child: child),
-  );
+  ) {
+    if (!isExpandedWidth(MediaQuery.sizeOf(context).width)) {
+      return _BackGesture(
+        route: this,
+        child: _ContainerTransform(animation: animation, origin: _page.origin, child: child),
+      );
+    }
+    // a swap leaves the pane where it is (buildPage fades its content), until
+    // it closes like any pane. The same widgets either way, so the note in
+    // it is not built anew as it starts to close
+    if (swap && animation.status != AnimationStatus.reverse) animation = kAlwaysCompleteAnimation;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final slide = Tween(begin: Offset(rtl ? -0.12 : 0.12, 0), end: Offset.zero).animate(
+      CurvedAnimation(parent: animation, curve: Easing.emphasizedDecelerate, reverseCurve: Easing.emphasizedAccelerate),
+    );
+    return FadeTransition(
+      opacity: CurvedAnimation(parent: animation, curve: const Interval(0, 0.6)),
+      child: SlideTransition(position: slide, child: child),
+    );
+  }
 }
 
 /// Grows [child] out of its origin's rect to the whole window: the
@@ -317,120 +503,4 @@ class _BackGestureState extends State<_BackGesture> with WidgetsBindingObserver 
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-// ---- beside the board: the detail pane -----------------------------------------
-
-/// A note in the detail pane: at the window's end, beside the board. The
-/// route has no barrier and takes no pointer outside the pane, so the board
-/// beside it stays in use (the home page leaves the pane its room).
-class NotePanePage extends Page<void> {
-  const NotePanePage({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Route<void> createRoute(BuildContext context) {
-    final swap = _paneSwap;
-    _paneSwap = false;
-    return _NotePaneRoute(this, swap: swap);
-  }
-}
-
-class _NotePaneRoute extends PageRoute<void> {
-  _NotePaneRoute(NotePanePage page, {required this.swap}) : super(settings: page);
-
-  /// Taking the place of the note already in the pane: the pane itself does
-  /// not move (it is drawn, whole and opaque, over the old one from the
-  /// first frame), and its content fades through, as Material swaps the
-  /// content of a container that stays.
-  final bool swap;
-
-  @override
-  bool get opaque => false;
-  @override
-  bool get maintainState => true;
-  @override
-  Color? get barrierColor => null;
-  @override
-  String? get barrierLabel => null;
-  @override
-  bool get barrierDismissible => false;
-
-  @override
-  Duration get transitionDuration => swap ? Durations.medium2 : Durations.medium4;
-  @override
-  Duration get reverseTransitionDuration => Durations.short4;
-
-  // no barrier: what is beside the pane is not behind a modal
-  @override
-  Widget buildModalBarrier() => const SizedBox.shrink();
-
-  @override
-  Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) {
-    final width = MediaQuery.sizeOf(context).width;
-    final theme = Theme.of(context);
-    return SafeArea(
-      child: Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: Padding(
-          // level with the search bar's top, the window's margin at its end
-          padding: const EdgeInsetsDirectional.fromSTEB(0, 8, paneSpacer, paneSpacer),
-          child: SizedBox(
-            width: detailPaneWidth(width),
-            child: Semantics(
-              scopesRoute: true,
-              explicitChildNodes: true,
-              child: Material(
-                color: theme.colorScheme.surfaceContainerHigh,
-                shape: theme.dialogTheme.shape ?? RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-                clipBehavior: Clip.antiAlias,
-                child: !swap
-                    ? (settings as NotePanePage).child
-                    // fade through: the incoming note fades in and settles
-                    // from 92% scale, after a beat in which the pane is empty
-                    : FadeTransition(
-                        opacity: CurvedAnimation(
-                          parent: animation,
-                          curve: const Interval(0.3, 1, curve: Curves.easeOut),
-                        ),
-                        child: ScaleTransition(
-                          scale: Tween(begin: 0.92, end: 1.0).animate(
-                            CurvedAnimation(
-                              parent: animation,
-                              curve: const Interval(0.3, 1, curve: Easing.emphasizedDecelerate),
-                            ),
-                          ),
-                          alignment: Alignment.topCenter,
-                          child: (settings as NotePanePage).child,
-                        ),
-                      ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // a pane arrives from the window's end, as a side sheet does
-  @override
-  Widget buildTransitions(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-    Widget child,
-  ) {
-    // a swap leaves the pane where it is (buildPage fades its content), until
-    // it closes like any pane. The same widgets either way, so the note in
-    // it is not built anew as it starts to close
-    if (swap && animation.status != AnimationStatus.reverse) animation = kAlwaysCompleteAnimation;
-    final rtl = Directionality.of(context) == TextDirection.rtl;
-    final slide = Tween(begin: Offset(rtl ? -0.12 : 0.12, 0), end: Offset.zero).animate(
-      CurvedAnimation(parent: animation, curve: Easing.emphasizedDecelerate, reverseCurve: Easing.emphasizedAccelerate),
-    );
-    return FadeTransition(
-      opacity: CurvedAnimation(parent: animation, curve: const Interval(0, 0.6)),
-      child: SlideTransition(position: slide, child: child),
-    );
-  }
 }

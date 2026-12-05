@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -36,6 +37,24 @@ class ViewerPage extends ConsumerStatefulWidget {
 class _ViewerPageState extends ConsumerState<ViewerPage> {
   late String _current = widget.attachmentId;
   PageController? _pages;
+  bool _popped = false;
+
+  void _popOnce() {
+    if (_popped || !mounted) return;
+    _popped = true;
+    if (context.canPop()) context.pop();
+  }
+
+  @override
+  void didUpdateWidget(ViewerPage old) {
+    super.didUpdateWidget(old);
+    if (old.attachmentId != widget.attachmentId || old.noteId != widget.noteId) {
+      _current = widget.attachmentId;
+      _pages?.dispose();
+      _pages = null;
+      _popped = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -47,11 +66,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     final media = ref.read(mediaProvider);
     if (media == null) return;
     try {
-      final path = await media.file(a);
-      final bytes = path != null
-          ? await files.readBytes(path)
-          : await (await media.api.download(await media.url(a))).fold<List<int>>([], (all, c) => all..addAll(c));
-      await FilePicker.saveFile(fileName: a.name, bytes: Uint8List.fromList(bytes), mimeType: a.type);
+      final bytes = await media.readBytes(a);
+      if (bytes == null) throw StateError('no file');
+      await FilePicker.saveFile(fileName: a.name, bytes: bytes, mimeType: a.type);
     } catch (e) {
       showMessage("Couldn't save ${a.name}");
     }
@@ -62,7 +79,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   void _delete(Attachment a) {
     removeAttachment(ref, a);
-    context.pop();
+    _popOnce();
   }
 
   @override
@@ -71,10 +88,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     final all = lib.attachments[widget.noteId] ?? const <Attachment>[];
     final a = all.where((x) => x.id == _current).firstOrNull;
     if (a == null) {
-      if (ref.watch(libraryProvider).hasValue) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) context.pop();
-        });
+      if (ref.watch(libraryProvider).hasValue && !_popped) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _popOnce());
       }
       return const Scaffold(backgroundColor: Colors.black);
     }
@@ -95,12 +110,13 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       MediaKind.other => _Other(a, onSave: () => _save(a)),
     };
 
+    final childFocuses = a.kind == MediaKind.video || a.kind == MediaKind.audio;
     return Theme(
       data: dark,
       child: CallbackShortcuts(
         // on the page's own focus, so they work whatever has focus inside
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): () => context.pop(),
+          const SingleActivator(LogicalKeyboardKey.escape): _popOnce,
           if (a.kind == MediaKind.image && _pages != null) ...{
             const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
                 _pages!.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic),
@@ -109,14 +125,14 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
           },
         },
         child: Focus(
-          autofocus: true,
+          autofocus: !childFocuses,
           child: Scaffold(
             backgroundColor: Colors.black,
             appBar: _ViewerBar(
               attachment: a,
-              onClose: () => context.pop(),
+              onClose: _popOnce,
               onSave: a.pending ? null : () => _save(a),
-              onRemove: () => _delete(a),
+              onRemove: editable ? () => _delete(a) : null,
               // a drawing carries on in the editor; any other picture can
               // be drawn over (a new drawing, the picture left as it is)
               onDraw: editable && a.isImage ? () => _draw(a) : null,
@@ -138,13 +154,13 @@ class _ViewerBar extends StatelessWidget implements PreferredSizeWidget {
     required this.attachment,
     required this.onClose,
     required this.onSave,
-    required this.onRemove,
+    this.onRemove,
     this.onDraw,
   });
   final Attachment attachment;
   final VoidCallback onClose;
   final VoidCallback? onSave;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
   final VoidCallback? onDraw;
 
   @override
@@ -192,7 +208,8 @@ class _ViewerBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
               if (onSave != null)
                 IconButton(tooltip: 'Save a copy', icon: const Icon(Icons.download_outlined), onPressed: onSave),
-              IconButton(tooltip: 'Remove', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
+              if (onRemove != null)
+                IconButton(tooltip: 'Remove', icon: const Icon(Icons.delete_outline), onPressed: onRemove),
               const SizedBox(width: 4),
             ],
           ),
@@ -217,10 +234,10 @@ class _Fetched extends ConsumerStatefulWidget {
 
 class _FetchedState extends ConsumerState<_Fetched> {
   Future<String>? _source;
+  String _key = '';
   double? _progress;
 
-  Future<String> _fetch() async {
-    final media = ref.read(mediaProvider)!;
+  Future<String> _fetch(Media media) async {
     final a = widget.attachment;
     if (files.hasFiles) {
       final p = await media.file(a, onProgress: (f) => mounted ? setState(() => _progress = f) : null);
@@ -232,7 +249,13 @@ class _FetchedState extends ConsumerState<_Fetched> {
 
   @override
   Widget build(BuildContext context) {
-    _source ??= ref.read(mediaProvider) == null ? null : _fetch();
+    final media = ref.watch(mediaProvider);
+    final key = '${widget.attachment.id}/${widget.attachment.pending}';
+    if (media != null && (_source == null || key != _key)) {
+      _key = key;
+      _progress = null;
+      _source = _fetch(media);
+    }
     return FutureBuilder(
       future: _source,
       builder: (context, snap) {
@@ -257,16 +280,19 @@ class _Images extends StatelessWidget {
   final ValueChanged<int> onPage;
 
   @override
-  Widget build(BuildContext context) => PageView.builder(
-    controller: controller,
-    itemCount: images.length,
-    onPageChanged: onPage,
-    itemBuilder: (context, i) => InteractiveViewer(
-      maxScale: 6,
-      child: Center(
-        child: pictureHero(
-          images[i],
-          child: AttachmentImage(images[i], fit: BoxFit.contain, width: double.infinity, height: double.infinity),
+  Widget build(BuildContext context) => ScrollConfiguration(
+    behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {...PointerDeviceKind.values}),
+    child: PageView.builder(
+      controller: controller,
+      itemCount: images.length,
+      onPageChanged: onPage,
+      itemBuilder: (context, i) => InteractiveViewer(
+        maxScale: 6,
+        child: Center(
+          child: pictureHero(
+            images[i],
+            child: AttachmentImage(images[i], fit: BoxFit.contain, width: double.infinity, height: double.infinity),
+          ),
         ),
       ),
     ),

@@ -43,15 +43,24 @@ ColorScheme? noteScheme(String name, Brightness brightness) {
 
 /// The full theme for a colored note (its page and its drawings), or null
 /// when [name] is empty/uncolored. Rebuilt whole via [themeFor] so app bars,
-/// floating pills, toolbars, and menus adopt the note's hue seamlessly.
+/// floating pills, toolbars, brush trays, and menus stay in the note's hue.
 ThemeData? noteTheme(String name, Brightness brightness, [ThemeSpec? spec]) {
   final scheme = noteScheme(name, brightness);
   if (scheme == null) return null;
+  final bg = scheme.primaryContainer;
+  final fg = scheme.onPrimaryContainer;
+  Color step(double t) => Color.lerp(bg, fg, t)!;
   return themeFor(
     scheme.copyWith(
-      surface: scheme.primaryContainer,
-      onSurface: scheme.onPrimaryContainer,
-      surfaceContainer: Color.lerp(scheme.primaryContainer, scheme.onPrimaryContainer, 0.07)!,
+      surface: bg,
+      onSurface: fg,
+      onSurfaceVariant: step(0.72),
+      surfaceContainerLowest: bg,
+      surfaceContainerLow: step(0.04),
+      surfaceContainer: step(0.07),
+      surfaceContainerHigh: step(0.11),
+      surfaceContainerHighest: step(0.16),
+      outlineVariant: step(0.22),
     ),
     spec,
   );
@@ -102,12 +111,15 @@ class ColorButton extends StatelessWidget {
   }
 }
 
-/// The colors as a bottom sheet.
+/// The colors as an adaptive dialog (expanded) or bottom sheet (compact).
 Future<void> showColorSheet(BuildContext context, {required String current, required ValueChanged<String> onPick}) =>
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => _ColorSheet(current: current, onPick: onPick),
+    showAdaptive<void>(
+      context,
+      maxHeight: 360,
+      build: (_, inDialog) => Padding(
+        padding: EdgeInsets.only(top: inDialog ? 16 : 0),
+        child: _ColorSheet(current: current, onPick: onPick),
+      ),
     );
 
 /// The note colors as a sheet. The chosen one carries a check, so the choice

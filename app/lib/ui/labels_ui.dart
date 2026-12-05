@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/labels.dart';
 import '../core/protocol.dart';
 import '../data/replica.dart';
+import '../data/sync.dart';
 import '../state/providers.dart';
 import 'expressive.dart';
 import 'feedback.dart';
@@ -225,7 +226,14 @@ class _EditLabelsState extends ConsumerState<_EditLabels> {
               hintText: 'Create new label',
               prefixIcon: const Icon(Icons.add),
               border: const OutlineInputBorder(),
-              suffixIcon: IconButton(tooltip: 'Create label', icon: const Icon(Icons.check), onPressed: _create),
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _new,
+                builder: (_, v, _) => IconButton(
+                  tooltip: 'Create label',
+                  icon: const Icon(Icons.check),
+                  onPressed: labelName(v.text).isEmpty ? null : _create,
+                ),
+              ),
             ),
             // Enter keeps the field, to make several in a row
             onEditingComplete: _create,
@@ -285,6 +293,8 @@ class _LabelRow extends ConsumerStatefulWidget {
 class _LabelRowState extends ConsumerState<_LabelRow> {
   late final _name = TextEditingController(text: widget.label.name);
   final _focus = FocusNode();
+  SyncEngine? _engine;
+  Library? _library;
 
   @override
   void initState() {
@@ -303,23 +313,24 @@ class _LabelRowState extends ConsumerState<_LabelRow> {
 
   @override
   void dispose() {
+    _rename(disposing: true);
     _name.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  void _rename() {
+  void _rename({bool disposing = false}) {
     final name = labelName(_name.text);
     final l = widget.label;
     if (name == l.name) return;
-    final lib = ref.read(libraryProvider).value ?? Library.empty;
+    final lib = disposing ? (_library ?? Library.empty) : (ref.read(libraryProvider).value ?? Library.empty);
     final clash = labelNamed(lib.labels, name);
     if (name.isEmpty || (clash != null && clash.id != l.id)) {
       if (name.isNotEmpty) showMessage('There is already a label called $name');
-      _name.text = l.name;
+      if (!disposing) _name.text = l.name;
       return;
     }
-    final engine = ref.read(engineProvider);
+    final engine = disposing ? _engine : ref.read(engineProvider);
     unawaited(engine?.edit([engine.op(Collections.labels, l.id, 'name', name)]));
   }
 
@@ -341,14 +352,18 @@ class _LabelRowState extends ConsumerState<_LabelRow> {
   }
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    leading: const Icon(Icons.label_outline),
-    title: TextField(
-      controller: _name,
-      focusNode: _focus,
-      decoration: const InputDecoration(border: InputBorder.none, isDense: true),
-      onSubmitted: (_) => _rename(),
-    ),
-    trailing: IconButton(tooltip: 'Delete label', icon: const Icon(Icons.delete_outline), onPressed: _delete),
-  );
+  Widget build(BuildContext context) {
+    _engine = ref.watch(engineProvider);
+    _library = ref.watch(libraryProvider).value;
+    return ListTile(
+      leading: const Icon(Icons.label_outline),
+      title: TextField(
+        controller: _name,
+        focusNode: _focus,
+        decoration: const InputDecoration(border: InputBorder.none, isDense: true),
+        onSubmitted: (_) => _rename(),
+      ),
+      trailing: IconButton(tooltip: 'Delete label', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+    );
+  }
 }

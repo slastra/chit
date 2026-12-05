@@ -98,7 +98,7 @@ Paint inkOf(Stroke s, {Color onSurface = _defaultInk}) {
 void paintStroke(Canvas canvas, Stroke s, {bool live = false, Color onSurface = _defaultInk}) =>
     canvas.drawPath(outlineOf(s, live: live), inkOf(s, onSurface: onSurface));
 
-/// Paints [paper]'s rules (dots, lines, or grid) aligned to [ruleGap] across
+/// Paints [paper]'s rules (dots, lines, or grid) aligned to [gap] across
 /// [area] in page coordinates. Used for bounded export, live previews, and
 /// edge-to-edge viewport tiling in the editor.
 void paintPaperRules(
@@ -106,16 +106,17 @@ void paintPaperRules(
   Rect area,
   Paper paper, {
   required Color ruleColor,
+  double gap = ruleGap,
   double lineWidth = 1.5,
   double? dotRadius,
 }) {
-  if (paper == Paper.plain || area.isEmpty) return;
+  if (paper == Paper.plain || area.isEmpty || gap <= 0) return;
   final rule = Paint()
     ..color = ruleColor
     ..strokeWidth = lineWidth
     ..isAntiAlias = true;
-  final firstX = (area.left / ruleGap).ceil() * ruleGap;
-  final firstY = (area.top / ruleGap).ceil() * ruleGap;
+  final firstX = (area.left / gap).ceil() * gap;
+  final firstY = (area.top / gap).ceil() * gap;
   switch (paper) {
     case Paper.plain:
       break;
@@ -123,22 +124,26 @@ void paintPaperRules(
       final r = dotRadius ?? lineWidth * 1.4;
       final dot = Paint()
         ..color = ruleColor
+        ..strokeWidth = r * 2
+        ..strokeCap = StrokeCap.round
         ..isAntiAlias = true;
-      for (var y = firstY; y < area.bottom; y += ruleGap) {
-        for (var x = firstX; x < area.right; x += ruleGap) {
-          canvas.drawCircle(Offset(x, y), r, dot);
+      final pts = <Offset>[];
+      for (var y = firstY; y < area.bottom; y += gap) {
+        for (var x = firstX; x < area.right; x += gap) {
+          pts.add(Offset(x, y));
         }
       }
+      if (pts.isNotEmpty) canvas.drawPoints(ui.PointMode.points, pts, dot);
     case Paper.lines:
-      final startY = math.max(ruleGap * 2, firstY);
-      for (var y = startY; y < area.bottom; y += ruleGap) {
+      final startY = math.max(gap * 2, firstY);
+      for (var y = startY; y < area.bottom; y += gap) {
         canvas.drawLine(Offset(area.left, y), Offset(area.right, y), rule);
       }
     case Paper.grid:
-      for (var y = firstY; y < area.bottom; y += ruleGap) {
+      for (var y = firstY; y < area.bottom; y += gap) {
         canvas.drawLine(Offset(area.left, y), Offset(area.right, y), rule);
       }
-      for (var x = firstX; x < area.right; x += ruleGap) {
+      for (var x = firstX; x < area.right; x += gap) {
         canvas.drawLine(Offset(x, area.top), Offset(x, area.bottom), rule);
       }
   }

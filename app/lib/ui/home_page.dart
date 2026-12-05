@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +11,6 @@ import '../core/board_order.dart';
 import '../core/protocol.dart';
 import '../core/reminders.dart';
 import '../core/roles.dart';
-import '../data/media.dart';
 import '../data/replica.dart';
 import '../data/sync.dart';
 import '../state/providers.dart';
@@ -74,6 +74,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
   /// The notes selected on the board, to act on together.
   @override
   final _selected = <String>{};
+  @override
   final _selectionFocus = FocusNode(debugLabel: 'selection');
 
   void _toggle(String id, {bool? on}) {
@@ -99,13 +100,22 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
   final _cardMenu = MenuController();
   final _cardMenuKey = GlobalKey();
   String? _menuNote;
+  double _detailWidth = 0;
 
   void _openCardMenu(String id, Offset at) {
     setState(() => _menuNote = id);
     // once the menu has that note's items
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final anchor = _cardMenuKey.currentContext?.findRenderObject();
-      if (anchor is RenderBox && anchor.attached) _cardMenu.open(position: anchor.globalToLocal(at));
+      if (anchor is RenderBox && anchor.attached) {
+        var pos = anchor.globalToLocal(at);
+        // Keep the popup inside the board column so it never slides under
+        // the desktop side pane on the right.
+        if (_detailWidth > 0) {
+          pos = Offset(pos.dx.clamp(0.0, math.max(0.0, anchor.size.width - 240.0)), pos.dy);
+        }
+        _cardMenu.open(position: pos);
+      }
     });
   }
 
@@ -133,6 +143,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     // a drag does not survive the app going away
     _lifecycle = AppLifecycleListener(onHide: _drag.cancel, onPause: _drag.cancel);
     HardwareKeyboard.instance.addHandler(_onKey);
+    notePaneListenable.addListener(_onPaneChanged);
     requestedNote.addListener(_startRequested);
     WidgetsBinding.instance.addPostFrameCallback((_) => _startRequested());
     // searching brings the header back, wherever the board is
@@ -140,6 +151,14 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
       if (_searchFocus.hasFocus) _revealHeader();
     });
   }
+
+  void _onPaneChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Whether the board is visible and interactive (topmost route, or beside
+  /// the non-modal desktop detail pane).
+  bool get _boardActive => mounted && ((ModalRoute.of(context)?.isCurrent ?? false) || isNotePaneTop);
 
   /// Brings the search bar and chips back into view.
   void _revealHeader() {
@@ -187,6 +206,8 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
   /// that no longer scrolls far enough to hide the header shows it.
   bool _onBoardMetrics(ScrollMetricsNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final under = n.metrics.pixels > 0.5;
+    if (under != _scrolledUnder) setState(() => _scrolledUnder = under);
     final most = (n.metrics.pixels / _headerHeight).clamp(0.0, 1.0);
     if (_headerHide.value > most) _headerHide.value = most;
     return false;
@@ -233,11 +254,11 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
   final _searchFocus = FocusNode(debugLabel: 'search');
 
   /// The board's keys, whatever has focus (or nothing does): Ctrl+F and /
-  /// to search, Escape to leave search, Ctrl+N for a new note. Only while
-  /// the board is the page in front, and / only when it would not be typed
-  /// into a field.
+  /// to search, Escape to leave search, Ctrl+N for a new note. Works while
+  /// the board is in front or beside the desktop detail pane, and / only when
+  /// it would not be typed into a field.
   bool _onKey(KeyEvent e) {
-    if (e is! KeyDownEvent || !mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    if (e is! KeyDownEvent || !_boardActive) return false;
     final keys = HardwareKeyboard.instance;
     final ctrl = keys.isControlPressed || keys.isMetaPressed;
     if (e.logicalKey == LogicalKeyboardKey.escape && _searchFocus.hasFocus) {
@@ -300,6 +321,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    notePaneListenable.removeListener(_onPaneChanged);
     requestedNote.removeListener(_startRequested);
     _headerHide.dispose();
     _search.dispose();
@@ -521,10 +543,12 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     final width = MediaQuery.sizeOf(context).width;
     final compact = isCompactWidth(width);
     // the detail pane's room at the window's end, while a note is open
-    final detail = wide && _openNote != null ? detailPaneWidth(width) + paneSpacer : 0.0;
+    final detail = _detailWidth = wide && _openNote != null ? detailPaneWidth(width) + paneSpacer : 0.0;
     // the rail gives way to the pane where the board would be squeezed
-    // (to under two columns)
-    final expandedRail = wide && !_railCollapsed && width - NavRail.expandedWidth - detail >= 560;
+    // (to under two columns); when collapsed by space, its hamburger opens
+    // the modal rail so labels stay reachable
+    final canExpandRail = wide && width - NavRail.expandedWidth - detail >= 560;
+    final expandedRail = canExpandRail && !_railCollapsed;
     // margins: 16dp on compact windows, 24dp from medium up
     final margin = compact ? 16.0 : 24.0;
     // the rail holds the new-note button from medium width up; on a phone
@@ -773,15 +797,16 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
       ],
     );
 
-    // only medium has the modal rail: a resize out of it takes the rail
-    // away without saying it closed
-    if (wide || compact) _railOpen = false;
+    // only when the modal rail is available can it stay open
+    final hasModalRail = !compact && !canExpandRail;
+    if (!hasModalRail) _railOpen = false;
+    final canDropBoard = _boardActive && _shelf != Shelf.trash && _shelf != Shelf.archive;
     final scaffold = Scaffold(
       key: _scaffold,
       onDrawerChanged: (open) => setState(() => _railOpen = open),
-      // medium: the expanded rail comes over the content, from the
-      // collapsed rail's menu button (compact has no rail at all)
-      drawer: wide || compact
+      // medium (and expanded windows whose rail collapsed to make room for a
+      // detail pane): the expanded rail slides over as a modal drawer
+      drawer: !hasModalRail
           ? null
           : NavRail(
               mode: RailMode.modal,
@@ -800,7 +825,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
                 shelf: _shelf,
                 label: _label,
                 onPick: _pick,
-                onMenu: wide
+                onMenu: canExpandRail
                     ? () => setState(() => _railCollapsed = !_railCollapsed)
                     : () => _scaffold.currentState?.openDrawer(),
                 header: expandedRail
@@ -809,14 +834,10 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
               ),
             Expanded(
               // files dropped on the board start a note of their own
-              child: DropTarget(
-                onDragDone: (d) async {
-                  final picked = <NewFile>[
-                    for (final f in d.files)
-                      (name: f.name, size: await f.length(), path: f.path.isEmpty ? null : f.path, bytes: null),
-                  ];
-                  if (context.mounted) await newNoteWithFiles(context, picked);
-                },
+              child: FileDropZone(
+                enabled: canDropBoard,
+                label: 'Drop to create a note',
+                onDrop: (picked) => newNoteWithFiles(context, picked),
                 child: PullToRefresh(
                   onRefresh: _refresh,
                   child: Stack(
@@ -856,7 +877,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     );
     // Back closes the modal rail, then clears the selection, then (on a
     // compact window) returns to Notes; while
-    // selecting, Escape clears it too and Ctrl+A takes every note shown
+    // selecting, Escape clears it too and Ctrl/Cmd+A takes every note shown
     return PopScope(
       canPop: selected.isEmpty && !_railOpen && !(compact && _shelf != Shelf.notes),
       onPopInvokedWithResult: (didPop, _) {
@@ -870,18 +891,17 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
           _pick(Shelf.notes);
         }
       },
-      child: Focus(
-        focusNode: _selectionFocus,
-        child: CallbackShortcuts(
-          bindings: {
-            if (selected.isNotEmpty) ...{
-              const SingleActivator(LogicalKeyboardKey.escape): _clearSelection,
-              const SingleActivator(LogicalKeyboardKey.keyA, control: true): () =>
-                  setState(() => _selected.addAll(shown.map((n) => n.id))),
-            },
+      child: CallbackShortcuts(
+        bindings: {
+          if (selected.isNotEmpty) ...{
+            const SingleActivator(LogicalKeyboardKey.escape): _clearSelection,
+            const SingleActivator(LogicalKeyboardKey.keyA, control: true): () =>
+                setState(() => _selected.addAll(shown.map((n) => n.id))),
+            const SingleActivator(LogicalKeyboardKey.keyA, meta: true): () =>
+                setState(() => _selected.addAll(shown.map((n) => n.id))),
           },
-          child: scaffold,
-        ),
+        },
+        child: Focus(focusNode: _selectionFocus, child: scaffold),
       ),
     );
   }

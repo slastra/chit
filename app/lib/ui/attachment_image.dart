@@ -396,15 +396,24 @@ class NoteImages extends StatelessWidget {
               Semantics(
                 image: true,
                 label: a.name,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    pictureHero(
-                      a,
-                      child: AttachmentImage(a, thumb: '1080x0', width: double.infinity, height: carouselHeight),
-                    ),
-                    Positioned(right: 12, bottom: 12, child: UploadMark(a, onImage: true)),
-                  ],
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: a.isDrawing
+                      ? BoxDecoration(
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55)),
+                        )
+                      : const BoxDecoration(),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      pictureHero(
+                        a,
+                        child: AttachmentImage(a, thumb: '1080x0', width: double.infinity, height: carouselHeight),
+                      ),
+                      Positioned(right: 12, bottom: 12, child: UploadMark(a, onImage: true)),
+                    ],
+                  ),
                 ),
               ),
           ],

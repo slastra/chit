@@ -5,12 +5,10 @@ library;
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/protocol.dart';
 import '../core/roles.dart';
-import '../data/local_files.dart' as files;
 import '../data/media.dart';
 import '../data/replica.dart';
 import '../drawing/drawing_file.dart';
@@ -42,38 +40,27 @@ Future<void> editDrawing(BuildContext context, Attachment a) async {
   // replaces): what follows needs only the container
   if (saved == null) return;
   final replica = c.read(replicaProvider);
+  // Re-read the live attachment after returning from the editor: a pending
+  // upload may have landed on the server while the user was drawing.
+  final cur = c.read(libraryProvider).value?.attachmentsById[a.id] ?? a;
   String? replaces;
-  if (a.isDrawing) {
-    replaces = a.id;
-    if (a.pending) {
+  if (cur.isDrawing) {
+    replaces = cur.id;
+    if (cur.pending) {
       // never sent: the new version takes its place in the queue, and
       // replaces whatever it was going to
-      replaces = a.replaces.isEmpty ? null : a.replaces;
-      await replica.dropUpload(a.id);
+      replaces = cur.replaces.isEmpty ? null : cur.replaces;
+      await replica.dropUpload(cur.id);
     }
   }
-  await attachFiles(replica, c.read(engineProvider), a.note, [saved], replaces: replaces);
+  await attachFiles(replica, c.read(engineProvider), cur.note, [saved], replaces: replaces);
 }
 
 /// [a]'s own bytes, never a thumbnail: a drawing's strokes are only in the
 /// original.
 Future<Uint8List> _original(Media media, Attachment a) async {
-  Uint8List bytes;
-  if (files.hasFiles) {
-    final path = await media.file(a);
-    if (path == null) throw const DrawingLoadError("That picture isn't on this device yet.");
-    bytes = await files.readBytes(path);
-  } else if (a.pending) {
-    final url = await media.localUrl(a);
-    final kept = url == null ? await media.pendingBytes(a) : (await http.get(Uri.parse(url))).bodyBytes;
-    if (kept == null) throw const DrawingLoadError("That picture isn't on this device yet.");
-    bytes = kept;
-  } else {
-    final body = await media.api.download(await media.url(a));
-    final all = BytesBuilder(copy: false);
-    await body.forEach(all.add);
-    bytes = all.takeBytes();
-  }
+  final bytes = await media.readBytes(a);
+  if (bytes == null) throw const DrawingLoadError("That picture isn't on this device yet.");
   // offline, the media cache may hand back a thumbnail, which has lost the
   // strokes: better to say so than to open a flat copy
   if (a.isDrawing && unpackDrawing(bytes).drawing == null) {

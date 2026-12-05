@@ -35,17 +35,20 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
   final _busy = <String>{};
 
   /// Runs a server call for [who] (sharing is online only), saying so if it
-  /// cannot reach the server.
-  Future<void> _call(String who, Future<void> Function(ChitApi api) run) async {
+  /// cannot reach the server. Returns true on success.
+  Future<bool> _call(String who, Future<void> Function(ChitApi api) run) async {
     final api = ref.read(engineProvider)?.api;
-    if (api == null) return;
+    if (api == null) return false;
     setState(() => _busy.add(who));
     try {
       await run(api);
+      return true;
     } on ApiError catch (e) {
       showMessage(e.message);
+      return false;
     } catch (_) {
       showMessage("Can't reach the server to change sharing");
+      return false;
     } finally {
       if (mounted) setState(() => _busy.remove(who));
     }
@@ -216,14 +219,18 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                 TextButton.icon(
                   icon: const Icon(Icons.logout),
                   label: const Text('Leave note'),
-                  onPressed: () async {
-                    await _call(me, (api) => api.unshare(note.id, me));
-                    if (context.mounted) Navigator.of(context).pop();
-                    if (context.mounted && context.canPop()) context.pop();
-                  },
+                  onPressed: _busy.contains(me)
+                      ? null
+                      : () async {
+                          final ok = await _call(me, (api) => api.unshare(note.id, me));
+                          if (!ok || !context.mounted) return;
+                          Navigator.of(context).pop();
+                          if (context.mounted && context.canPop()) context.pop();
+                        },
                 ),
               const Spacer(),
-              TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
+              if (isExpanded(context))
+                TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Done')),
             ],
           ),
         ),

@@ -59,20 +59,57 @@ class _FilterChips extends StatelessWidget {
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: 720 + margin * 2),
-          child: ScrollConfiguration(
-            behavior: anyPointerScroll(context),
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: EdgeInsets.fromLTRB(margin, 0, margin, 8),
-              itemCount: chips.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (_, i) => Center(child: chips[i]),
+          child: _WheelHorizontalScroll(
+            child: (ctl) => ScrollConfiguration(
+              behavior: anyPointerScroll(context),
+              child: ListView.separated(
+                controller: ctl,
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.fromLTRB(margin, 0, margin, 8),
+                itemCount: chips.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) => Center(child: chips[i]),
+              ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Converts vertical mouse-wheel ticks into horizontal scrolling when a
+/// horizontal strip overflows on desktop.
+class _WheelHorizontalScroll extends StatefulWidget {
+  const _WheelHorizontalScroll({required this.child});
+  final Widget Function(ScrollController controller) child;
+
+  @override
+  State<_WheelHorizontalScroll> createState() => _WheelHorizontalScrollState();
+}
+
+class _WheelHorizontalScrollState extends State<_WheelHorizontalScroll> {
+  final _ctl = ScrollController();
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerSignal: (e) {
+      if (e is PointerScrollEvent && e.scrollDelta.dx == 0 && e.scrollDelta.dy != 0 && _ctl.hasClients) {
+        final pos = _ctl.position;
+        if (pos.maxScrollExtent > 0) {
+          final next = (pos.pixels + e.scrollDelta.dy).clamp(0.0, pos.maxScrollExtent);
+          if (next != pos.pixels) _ctl.jumpTo(next);
+        }
+      }
+    },
+    child: widget.child(_ctl),
+  );
 }
 
 /// The account: an avatar at the search bar's end, and its menu, hung from
