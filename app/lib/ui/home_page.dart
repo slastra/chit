@@ -517,6 +517,11 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
     // words are in the bar and the server hasn't said what it found: too
     // soon to say nothing matches
     final awaitingAnswer = _query.trim().isNotEmpty && _answer == null;
+    // and it can be asked, so an answer is on its way: the wait shows as
+    // Material's loading indicator, where the eye already is. With nothing
+    // found on this device yet, that is where the results will be; with
+    // results showing, it is the search bar's own icon.
+    final asking = awaitingAnswer && ref.watch(syncStatusProvider.select((s) => s.value?.phase == SyncPhase.online));
     final view = _view(lib);
     final shown = view.shown;
     final searching = _narrowed;
@@ -723,7 +728,16 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
                       )
                     : Padding(
                         padding: const EdgeInsets.all(8),
-                        child: Icon(Icons.search, color: theme.colorScheme.onSurface),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 200),
+                          child: asking && shown.isNotEmpty
+                              ? const SizedBox.square(
+                                  key: ValueKey('searching'),
+                                  dimension: 24,
+                                  child: LoadingIndicator(size: 24),
+                                )
+                              : Icon(Icons.search, key: const ValueKey('search'), color: theme.colorScheme.onSurface),
+                        ),
                       ),
                 trailing: [
                   if (_query.isNotEmpty)
@@ -839,6 +853,8 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
                                   ],
                                 ),
                               )
+                            : asking
+                            ? const _Searching()
                             : awaitingAnswer
                             ? const SizedBox(height: 120)
                             : _Empty(shelf: _shelf, searching: _narrowed),

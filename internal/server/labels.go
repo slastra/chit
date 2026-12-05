@@ -40,9 +40,11 @@ func (b *Broker) SetLabeler(d labels.Decider, n labels.Namer) { b.decider, b.nam
 
 // startLabeler turns on label suggestions when the server has an
 // OpenRouter key, spending through the same ledger and caps as the rest.
+// CHIT_SUGGEST_LABELS=off keeps them off for everyone on the server while
+// search by meaning stays on; each person also has their own switch.
 func (b *Broker) startLabeler() {
 	cfg := enrich.ConfigFromEnv()
-	if cfg.APIKey == "" || b.enrich == nil {
+	if cfg.APIKey == "" || b.enrich == nil || labelsOff(os.Getenv("CHIT_SUGGEST_LABELS")) {
 		return
 	}
 	ledger := b.enrich.ledger
@@ -58,6 +60,16 @@ func (b *Broker) startLabeler() {
 		},
 	}
 	b.SetLabeler(c, c)
+}
+
+// labelsOff reads CHIT_SUGGEST_LABELS: "off", "false", "0" or "no" turn
+// suggestions off. Anything else, or nothing, leaves them on.
+func labelsOff(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "off", "false", "0", "no":
+		return true
+	}
+	return false
 }
 
 // suggestLabels asks, for each person who can see a new note and hasn't
@@ -314,7 +326,7 @@ func handleSuggestions(e *core.RequestEvent, b *Broker) error {
 
 // pendingSuggestions is userID's suggestions still waiting for an answer,
 // newest first. One for a note they have since labeled, trashed or lost is
-// left out, and all are when they have suggestions off.
+// left out, and all are when suggestions are off, theirs or the server's.
 func (b *Broker) pendingSuggestions(app core.App, userID string) (*protocol.SuggestionsResponse, error) {
 	user, err := app.FindRecordById("users", userID)
 	if err != nil {
@@ -325,7 +337,9 @@ func (b *Broker) pendingSuggestions(app core.App, userID string) (*protocol.Sugg
 		Enabled:     !user.GetBool("suggest_off"),
 		Suggestions: []protocol.Suggestion{},
 	}
-	if !resp.Enabled {
+	// off for the server or for this person: nothing is offered, including
+	// what was suggested before it was turned off
+	if !resp.Available || !resp.Enabled {
 		return resp, nil
 	}
 	recs, err := app.FindRecordsByFilter(labelSuggestions, "user = {:u} && status = 'pending'", "-created", 50, 0, dbx.Params{"u": userID})

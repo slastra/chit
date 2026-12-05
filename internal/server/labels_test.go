@@ -342,3 +342,55 @@ func TestSuggestionFailureDoesNotFailTheIndexJob(t *testing.T) {
 		t.Fatalf("pending = %+v", got)
 	}
 }
+
+// The three ways suggestions are off: no key, the server's switch, and a
+// person's own. Each means no model is asked.
+func TestSuggestionsCanBeTurnedOffForTheServer(t *testing.T) {
+	for v, want := range map[string]bool{"off": true, "OFF": true, " false ": true, "0": true, "no": true, "": false, "on": false, "1": false} {
+		if got := labelsOff(v); got != want {
+			t.Errorf("labelsOff(%q) = %v, want %v", v, got, want)
+		}
+	}
+
+	// with a key, the switch decides
+	t.Setenv("OPENROUTER_API_KEY", "test-key")
+	e := newEnv(t)
+	b := e.broker()
+	b.enrich = startEnrichWorker(e.app, b)
+	shaun := e.device(e.user("shaun"), "desk")
+
+	// one suggested while they were on, then the server is restarted with
+	// them off: it is not offered any more
+	b.SetLabeler(&jevStandIn{}, nil)
+	shaun.newLabel("Home")
+	shaun.suggest(shaun.newNote("Gutters", "call about cleaning the gutters"))
+	if got := shaun.pending(); len(got) != 1 {
+		t.Fatalf("pending while on = %+v", got)
+	}
+	b.SetLabeler(nil, nil)
+
+	t.Setenv("CHIT_SUGGEST_LABELS", "off")
+	b.startLabeler()
+	if b.decider != nil {
+		t.Fatal("CHIT_SUGGEST_LABELS=off left suggestions on")
+	}
+	if got := shaun.pending(); len(got) != 0 {
+		t.Fatalf("a suggestion from before is still offered with suggestions off: %+v", got)
+	}
+	resp, err := b.pendingSuggestions(e.app, shaun.user.Id)
+	if err != nil || resp.Available {
+		t.Fatalf("a server with suggestions off should say they are not available: %+v, %v", resp, err)
+	}
+	// and nothing is asked, whatever a note says
+	shaun.newLabel("Recipes")
+	shaun.suggest(shaun.newNote("Lasagna", "ricotta and noodles"))
+	if got := shaun.pending(); len(got) != 0 {
+		t.Fatalf("pending = %+v", got)
+	}
+
+	t.Setenv("CHIT_SUGGEST_LABELS", "")
+	b.startLabeler()
+	if b.decider == nil {
+		t.Fatal("with a key and no switch, suggestions should be on")
+	}
+}

@@ -391,7 +391,8 @@ see it and hasn't labeled it. Labels are each person's own, so on a shared note 
 is asked about their own labels and gets their own suggestion.
 
 - **The server decides**, so the key stays off devices and every client gets it. It needs
-  an OpenRouter key; without one there are no suggestions (`available: false`).
+  an OpenRouter key; without one, or with `CHIT_SUGGEST_LABELS=off`, there are no
+  suggestions for anyone (`available: false`) and clients hide the feature.
 - **Jev scores the existing labels** (`typesafe/jev-1.13`, OpenRouter's Decisions API): one
   `noul` question per label the person has, all in one call. The state carries the note
   (title, text, items, and what was read out of its links and files, cut to size) and, for

@@ -36,6 +36,19 @@ class _BoardFloat extends StandardFabLocation with FabFloatOffsetY {
   int get hashCode => Object.hash(start, end, centered);
 }
 
+/// Where a search's results will be, while the server is still looking and
+/// this device has found nothing of its own: Material's loading indicator,
+/// in the place the first load of the board shows it.
+class _Searching extends StatelessWidget {
+  const _Searching();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.only(top: 120),
+    child: Center(child: LoadingIndicator(contained: true)),
+  );
+}
+
 /// One quiet line above a search's results: what the search did not cover.
 class _SearchNotice extends StatelessWidget {
   const _SearchNotice(this.text, {required this.offline});

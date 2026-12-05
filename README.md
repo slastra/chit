@@ -116,8 +116,13 @@ turns off chitd's toasts for other people's edits.
 ### Search and AI (optional)
 
 Keyword search over note text runs locally on the server with no external keys. Setting an
-OpenRouter API key enables search by meaning, image/drawing OCR and captions, and
-video/audio transcription.
+OpenRouter API key enables search by meaning, image/drawing OCR and captions,
+video/audio transcription, and label suggestions for new notes.
+
+Label suggestions can be turned off in three places: leave the key out (nothing above
+runs), set `CHIT_SUGGEST_LABELS=off` (search by meaning stays on, no label is ever
+suggested), or each person can turn their own off in the app's settings. A suggestion is
+only ever offered. The server never labels a note for anyone.
 
 > **Privacy note:** when an OpenRouter key is configured, non-sensitive note text,
 > photos, drawings and recordings are sent to OpenRouter (with `data_collection: deny`) to
@@ -132,6 +137,7 @@ video/audio transcription.
 | `CHIT_AI_DAILY_USD` | `0.50` | Daily spend cap (backfills pause at 80%) |
 | `CHIT_AI_MONTHLY_USD` | `5.00` | Monthly spend cap |
 | `CHIT_AI_SEARCH_RESERVE_USD` | `0.05` | Daily reserve kept for live search queries |
+| `CHIT_SUGGEST_LABELS` | *(on with a key)* | `off` turns label suggestions off for everyone on the server |
 
 ### Desktop theme
 
