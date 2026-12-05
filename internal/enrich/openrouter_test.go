@@ -168,7 +168,7 @@ func TestExtractRequestKeepsItsOrderAndCap(t *testing.T) {
 	}
 	body := string(raw)
 	at := func(s string) int { return strings.Index(body, s) }
-	if !(at(`"contains_sensitive_data":{`) < at(`"ocr":{`) && at(`"ocr":{`) < at(`"caption":{`) && at(`"caption":{`) < at(`"transcript":{`)) {
+	if !(at(`"contains_sensitive_data":{`) < at(`"caption":{`) && at(`"caption":{`) < at(`"transcript":{`) && at(`"transcript":{`) < at(`"ocr":{`)) {
 		t.Fatalf("schema fields out of order: %s", body[at(`"properties"`):at(`"required"`)])
 	}
 	var req struct {
@@ -265,6 +265,21 @@ func TestEmbedQueriesGetTheInstruction(t *testing.T) {
 		prov, _ := b["provider"].(map[string]any)
 		if b["model"] != DefaultEmbedModel || b["dimensions"] != float64(EmbedDims) || prov["require_parameters"] != true || prov["data_collection"] != "deny" {
 			t.Fatalf("request = %v", b)
+		}
+	}
+}
+
+func TestCollapseRuns(t *testing.T) {
+	for in, want := range map[string]string{
+		"dotfiles, 12:19, " + strings.Repeat("100%, ", 300) + "100%": "dotfiles, 12:19, 100%",
+		strings.Repeat("8", 500):                    "8",
+		"SALE " + strings.Repeat("ab", 30) + " end": "SALE ab end",
+		"wait.... no no no no":                      "wait.... no no no no",
+		"Total $185.00, paid 2026-12-05":            "Total $185.00, paid 2026-12-05",
+		"ééééééééééééééééééééééé":                   "é",
+	} {
+		if got := collapseRuns(in); got != want {
+			t.Errorf("collapseRuns(%.40q) = %q, want %q", in, got, want)
 		}
 	}
 }

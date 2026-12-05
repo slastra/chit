@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -276,18 +277,21 @@ type MediaExtraction struct {
 // A model writes a strict schema's fields in its order, and the order
 // changes what it writes: one order made gemini-2.5-flash-lite loop on a
 // photo that another order didn't. The safety flag comes first, so an
-// answer that is cut off still carries it.
+// answer that is cut off still carries it, and the text read off the
+// picture last: that is where a model loops (3.1 too, on a screen
+// recording and a PNG in production), and a loop there cuts off nothing
+// else.
 const extractionPrompt = `Extract searchable metadata from this attachment for a personal notes app.
 Return strict JSON with these fields:
 - "contains_sensitive_data": true ONLY if the media clearly shows passwords, PINs, 2FA/recovery codes, API/private keys, payment cards, bank account/routing numbers, SSNs, or government IDs/passports; otherwise false.
-- "ocr": all readable printed or handwritten text visible in the image/video, each piece once (empty string if none).
 - "caption": concise description of the scene, objects, people/animals, colors, and theme (1-3 sentences).
-- "transcript": verbatim spoken words from any audio track (empty string if no speech).`
+- "transcript": verbatim spoken words from any audio track (empty string if no speech).
+- "ocr": all readable printed or handwritten text visible in the image/video, each piece once (empty string if none).`
 
 var extractionSchema = json.RawMessage(`{"type":"json_schema","json_schema":{"name":"media_extraction","strict":true,` +
-	`"schema":{"type":"object","properties":{"contains_sensitive_data":{"type":"boolean"},"ocr":{"type":"string"},` +
-	`"caption":{"type":"string"},"transcript":{"type":"string"}},` +
-	`"required":["contains_sensitive_data","ocr","caption","transcript"],"additionalProperties":false}}}`)
+	`"schema":{"type":"object","properties":{"contains_sensitive_data":{"type":"boolean"},"caption":{"type":"string"},` +
+	`"transcript":{"type":"string"},"ocr":{"type":"string"}},` +
+	`"required":["contains_sensitive_data","caption","transcript","ocr"],"additionalProperties":false}}}`)
 
 // maxAnswer caps an extraction's length in tokens, so a model that loops
 // stops in seconds for a fraction of a cent instead of minutes: room for a
@@ -405,9 +409,9 @@ func (o *OpenRouter) extract(ctx context.Context, usageKind string, contentParts
 			return MediaExtraction{}, fmt.Errorf("openrouter: decode extraction JSON (finish %q): %w", resp.Choices[0].FinishReason, err)
 		}
 	}
-	out.OCR = uniqueLines(out.OCR)
+	out.OCR = uniqueLines(collapseRuns(out.OCR))
 	if out.Truncated {
-		out.Transcript = uniqueLines(out.Transcript)
+		out.Transcript = uniqueLines(collapseRuns(out.Transcript))
 	}
 	out.OCR = strings.TrimSpace(out.OCR)
 	out.Caption = strings.TrimSpace(out.Caption)
@@ -544,4 +548,36 @@ func uniqueLines(s string) string {
 		out = append(out, strings.TrimSpace(line))
 	}
 	return strings.Join(out, "\n")
+}
+
+// collapseRuns shortens a run of the same few characters said over and
+// over ("100%, 100%, 100%, …", "8888…") to one of them: what a model
+// writes when it loops within a line, which uniqueLines can't see. A run
+// counts when a unit of up to maxRunUnit characters repeats at least four
+// times and the run is at least minRun long, so "...." or "no no no"
+// stay as they are.
+func collapseRuns(s string) string {
+	const maxRunUnit, minReps, minRun = 40, 4, 20
+	r := []rune(s)
+	var b strings.Builder
+	for i := 0; i < len(r); {
+		collapsed := false
+		for l := 1; l <= maxRunUnit && i+l*minReps <= len(r); l++ {
+			reps := 1
+			for i+(reps+1)*l <= len(r) && slices.Equal(r[i:i+l], r[i+reps*l:i+(reps+1)*l]) {
+				reps++
+			}
+			if reps >= minReps && reps*l >= minRun {
+				b.WriteString(strings.TrimRight(string(r[i:i+l]), ", ;|"))
+				i += reps * l
+				collapsed = true
+				break
+			}
+		}
+		if !collapsed {
+			b.WriteRune(r[i])
+			i++
+		}
+	}
+	return b.String()
 }
