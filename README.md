@@ -25,6 +25,9 @@ change feed. A Wear OS app is not built.
 - Link previews: a linked page's picture and title, and YouTube thumbnails
 - Home-screen shortcuts on Android (new note, list, drawing, voice memo) and notes pinned
   to the home screen; the same four in the installed web app
+- Search across every note you can see: by its words, with endings folded and half-typed
+  words understood, and (when the server has an embedding model) by what it is about.
+  Offline, each device searches its own copy and says so
 - Sharing per note with other accounts on the server, as editor or viewer
 - Offline-first: every device keeps a replica and merges by field
 - Reminders scheduled on each device, with no push service in the middle
@@ -65,6 +68,7 @@ chit add groceries coffee
 chit check groceries milk                # --undo to uncheck
 chit show groceries
 chit ls                                  # --archived, --trashed
+chit search vet bill                     # every word, anywhere on a note; --trashed
 chit pin groceries
 chit people
 chit share groceries angelica            # --viewer for read-only
