@@ -210,7 +210,7 @@ func TestScanNoteOverrideSkipsTierBOnly(t *testing.T) {
 		t.Fatalf("expected Tier B skipped under off, got %+v", got)
 	}
 	// ...while Tier A high-confidence secrets still trigger.
-	if got := ScanNote("Garage", "sk_" + "live_51NxYzAbCdEfGhIjKlMnOpQrSt", nil, protocol.SensitiveOff); !got.Sensitive || got.Tier != "A" {
+	if got := ScanNote("Garage", "sk_"+"live_51NxYzAbCdEfGhIjKlMnOpQrSt", nil, protocol.SensitiveOff); !got.Sensitive || got.Tier != "A" {
 		t.Fatalf("expected Tier A match under off, got %+v", got)
 	}
 }
