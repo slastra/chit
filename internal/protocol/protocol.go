@@ -310,6 +310,7 @@ const (
 	SourceCaption    = "caption"    // what a picture or a video shows
 	SourceTranscript = "transcript" // what is said in a video or a recording
 	SourceSemantic   = "semantic"   // close in meaning, no shared word needed
+	SourceLabel      = "label"      // one of the caller's own label names; local search only
 )
 
 // SearchResponse is one answer to a search, whoever gave it: the server, or

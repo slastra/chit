@@ -36,7 +36,7 @@ func main() {
 	root.AddCommand(
 		loginCmd(), logoutCmd(), peopleCmd(), lsCmd(), showCmd(), newCmd(), addCmd(),
 		checkCmd(), rmCmd(), pinCmd(true), pinCmd(false), shareCmd(), unshareCmd(), inviteCmd(), watchCmd(),
-		attachCmd(), getCmd(), detachCmd(), remindCmd(), statusCmd(),
+		attachCmd(), getCmd(), detachCmd(), remindCmd(), statusCmd(), searchCmd(),
 		&cobra.Command{
 			Use:   "version",
 			Short: "Print the chit version",

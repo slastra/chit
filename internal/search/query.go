@@ -87,7 +87,7 @@ func Lexical(app core.App, visible string, params dbx.Params, query string) ([]p
 			if !strings.Contains(s, markOpen) {
 				continue
 			}
-			s = strings.NewReplacer(markOpen, "", markClose, "", "\n", " ").Replace(s)
+			s = strings.NewReplacer(markOpen, "", markClose, "", "\n", " · ").Replace(s)
 			r.Matches = append(r.Matches, protocol.SearchMatch{Source: sources[i].name, Snippet: s})
 		}
 		out = append(out, r)

@@ -169,6 +169,14 @@ func (c *Client) Snapshot(ctx context.Context) (*protocol.Snapshot, error) {
 	return &s, err
 }
 
+// Search asks the server for the notes that match q. An error that is not
+// an *APIError means the server could not be reached.
+func (c *Client) Search(ctx context.Context, q string) (*protocol.SearchResponse, error) {
+	var resp protocol.SearchResponse
+	err := c.do(ctx, http.MethodGet, "/api/chit/search?q="+url.QueryEscape(q), nil, &resp)
+	return &resp, err
+}
+
 func (c *Client) Ops(ctx context.Context, ops []protocol.Op) (*protocol.OpsResponse, error) {
 	var resp protocol.OpsResponse
 	err := c.do(ctx, http.MethodPost, "/api/chit/ops", protocol.OpsRequest{Device: c.Device, Ops: ops}, &resp)
