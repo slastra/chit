@@ -3,7 +3,6 @@ package tui
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -82,22 +81,4 @@ func loadPicture(src Source, a protocol.Attachment, thumb bool, key string) tea.
 		b := img.Bounds()
 		return pictureMsg{key: key, png: buf.Bytes(), w: b.Dx(), h: b.Dy()}
 	}
-}
-
-// The chit mark, for the header and the empty pane: the small cut (eye
-// dots and a smile) and the full face.
-var (
-	//go:embed mark.png
-	markPNG []byte
-	//go:embed mark-full.png
-	markFullPNG []byte
-)
-
-// stillPicture is a picture known from the start, ready to send.
-func stillPicture(id uint32, data []byte) *picture {
-	cfg, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return &picture{id: id, failed: err.Error()}
-	}
-	return &picture{id: id, png: data, w: cfg.Width, h: cfg.Height}
 }

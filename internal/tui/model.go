@@ -105,9 +105,6 @@ func newModel(cfg Config, snap *protocol.Snapshot) *model {
 		pics: map[string]*picture{}, nextPic: uint32(time.Now().UnixNano()%9000) + 1000,
 		width: 100, height: 30, cellW: 9, cellH: 18,
 	}
-	m.pics["mark"] = stillPicture(m.nextPic+1, markPNG)
-	m.pics["mark-full"] = stillPicture(m.nextPic+2, markFullPNG)
-	m.nextPic += 2
 	m.setSnapshot(snap)
 	return m
 }
@@ -561,7 +558,7 @@ func (m *model) pictureBox() (cols, rows int) {
 }
 
 // syncPictures makes sure what the screen shows is on its way to Kitty and
-// placed at the size it is drawn: the mark, the open note's pictures, and a
+// placed at the size it is drawn: the open note's pictures, and a
 // thumbnail for each note in view that has one.
 func (m *model) syncPictures() tea.Cmd {
 	if !m.cfg.Images || !m.drawn {
@@ -593,12 +590,7 @@ func (m *model) syncPictures() tea.Cmd {
 		}
 	}
 
-	want("mark", 2, 1, nil)
-	n, open := m.note()
-	if !open {
-		want("mark-full", 16, 8, nil)
-	}
-	if open {
+	if n, open := m.note(); open {
 		maxCols, maxRows := m.pictureBox()
 		for _, a := range m.lib.files[n.ID] {
 			if pictureOf(a) {

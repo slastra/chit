@@ -57,11 +57,6 @@ func (m *model) header() string {
 	status := m.statusText()
 	room := m.width - ansi.StringWidth(status) - 1
 	left := ""
-	if mark := m.picLines("mark"); len(mark) == 1 {
-		left = mark[0] + " "
-	} else {
-		left = m.th.accent.Bold(true).Render("chit") + " "
-	}
 	if m.mode == modeSearch || m.query != "" {
 		left += m.th.activePill(m.shelf.name(m.lib)) + "  " + m.th.accent.Render(m.th.icons.search) + " "
 		if m.mode == modeSearch {
@@ -401,14 +396,9 @@ func (m *model) noteLines(w, h int) []string {
 	return out
 }
 
-// emptyPane is the note pane with nothing open: the mark, and what to do.
+// emptyPane is the note pane with nothing open: what to do.
 func (m *model) emptyPane(w, h int) []string {
-	var block []string
-	if mark := m.picLines("mark-full"); len(mark) > 0 {
-		block = append(block, mark...)
-		block = append(block, "")
-	}
-	block = append(block, m.th.faint.Render("No note open."), m.th.faint.Render("n makes one, N a list."))
+	block := []string{m.th.faint.Render("No note open."), m.th.faint.Render("n makes one, N a list.")}
 	out := make([]string, h)
 	top := max(0, (h-len(block))/2)
 	for i, l := range block {
@@ -754,12 +744,7 @@ func (m *model) helpLines(w, h int) []string {
 		{m.th.title.Render("Filing"), k("p", "pin"), k("A", "archive"), k("d", "trash, or restore"), k("L", "labels"),
 			k("r", "reminder"), k("s", "keep away from AI"), k("y  Y", "take or turn down a label"), k("o", "open the first link")},
 	}
-	var lines []string
-	if mark := m.picLines("mark"); len(mark) == 1 {
-		lines = append(lines, mark[0]+" "+m.th.title.Render("chit")+m.th.faint.Render(" · keys"), "")
-	} else {
-		lines = append(lines, m.th.title.Render("chit")+m.th.faint.Render(" · keys"), "")
-	}
+	lines := []string{m.th.title.Render("chit") + m.th.faint.Render(" · keys"), ""}
 	// side by side when there's room, else one under another
 	colW := 46
 	if w >= 3*colW+6 {

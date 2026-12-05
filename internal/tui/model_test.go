@@ -300,12 +300,12 @@ func TestPicturesAreDrawnWithPlaceholders(t *testing.T) {
 		t.Fatalf("raw output doesn't transmit and place: %.120q", all)
 	}
 	screen := m.render()
-	// the picture (20x5), its row's thumbnail and the header's mark
+	// the picture (20x5) and its row's thumbnail
 	thumb := m.pics["photo0000000001/thumb"]
 	if thumb == nil || !thumb.sent || thumb.rows != 2 {
 		t.Fatalf("thumbnail = %+v, want sent, two rows tall", thumb)
 	}
-	want := 100 + thumb.cols*thumb.rows + 2
+	want := 100 + thumb.cols*thumb.rows
 	if n := strings.Count(screen, string(kitty.Placeholder)); n != want {
 		t.Fatalf("screen has %d placeholder cells, want %d", n, want)
 	}
