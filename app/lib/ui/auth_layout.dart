@@ -51,7 +51,7 @@ class AuthLayout extends StatelessWidget {
       children: [
         const ChitMark(size: 48),
         const SizedBox(height: 24),
-        Text(title, style: (wide ? theme.textTheme.displaySmall : theme.textTheme.headlineMedium)),
+        Text(title, style: wide ? theme.textTheme.displaySmallEmphasized : theme.textTheme.headlineMediumEmphasized),
         if (subtitle != null) ...[
           const SizedBox(height: 12),
           Text(subtitle!, style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant)),

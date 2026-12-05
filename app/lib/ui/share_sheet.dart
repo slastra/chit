@@ -14,6 +14,7 @@ import 'invites_ui.dart';
 import 'layout.dart';
 import 'people.dart';
 import 'expressive.dart';
+import 'theme.dart';
 
 /// Who a note is shared with, and (for its owner) adding people, changing
 /// their role, and removing them: a dialog on expanded windows, a bottom
@@ -78,7 +79,7 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-          child: Text(owner ? 'Share' : 'Shared with you', style: theme.textTheme.headlineSmall),
+          child: Text(owner ? 'Share' : 'Shared with you', style: theme.textTheme.headlineSmallEmphasized),
         ),
         Flexible(
           child: ListView(
@@ -108,8 +109,9 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  // the role: a text button with a menu, light in a list row
+                                  // the role: a text button with a segmented menu, light in a list row
                                   MenuAnchor(
+                                    style: segmentedMenuStyle,
                                     builder: (context, menu, _) => TextButton.icon(
                                       onPressed: () => menu.isOpen ? menu.close() : menu.open(),
                                       icon: const Icon(Icons.arrow_drop_down),
@@ -117,16 +119,26 @@ class _ShareSheetState extends ConsumerState<_ShareSheet> {
                                       label: Text(m.role == 'viewer' ? 'Can view' : 'Can edit'),
                                     ),
                                     menuChildren: [
-                                      for (final (r, label) in const [('editor', 'Can edit'), ('viewer', 'Can view')])
-                                        MenuItemButton(
-                                          leadingIcon: Icon(m.role == r ? Icons.check : null),
-                                          onPressed: m.role == r
-                                              ? null
-                                              : () => unawaited(
-                                                  _call(m.user, (api) => api.share(note.id, m.user, role: r)),
-                                                ),
-                                          child: Text(label),
-                                        ),
+                                      SegmentedMenu(
+                                        groups: [
+                                          [
+                                            for (final (r, label, icon) in const [
+                                              ('editor', 'Can edit', Icons.edit_outlined),
+                                              ('viewer', 'Can view', Icons.visibility_outlined),
+                                            ])
+                                              SegmentedMenuItem(
+                                                icon: m.role == r ? Icons.check : icon,
+                                                label: label,
+                                                selected: m.role == r,
+                                                onPressed: m.role == r
+                                                    ? null
+                                                    : () => unawaited(
+                                                        _call(m.user, (api) => api.share(note.id, m.user, role: r)),
+                                                      ),
+                                              ),
+                                          ],
+                                        ],
+                                      ),
                                     ],
                                   ),
                                   IconButton(

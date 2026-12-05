@@ -10,6 +10,7 @@ import '../state/providers.dart';
 import 'expressive.dart';
 import 'feedback.dart';
 import 'layout.dart';
+import 'theme.dart';
 
 /// Creates a label called [name] (or finds the one already called that) and
 /// returns its id; null when the name is empty or nobody is signed in.
@@ -90,7 +91,10 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-          child: Text(widget.notes.length == 1 ? 'Label note' : 'Label notes', style: theme.textTheme.titleLarge),
+          child: Text(
+            widget.notes.length == 1 ? 'Label note' : 'Label notes',
+            style: theme.textTheme.headlineSmallEmphasized,
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -114,6 +118,10 @@ class _LabelPickerState extends ConsumerState<_LabelPicker> {
             padding: const EdgeInsets.only(bottom: 8),
             children: [
               SegmentedList(
+                selected: {
+                  for (final (i, l) in shown.indexed)
+                    if (labelState([for (final n in widget.notes) lib.stateOf(n).labels], l.id) == true) i,
+                },
                 children: [
                   for (final l in shown)
                     CheckboxListTile(
@@ -230,8 +238,13 @@ class _EditLabelsState extends ConsumerState<_EditLabels> {
       ],
     );
     if (widget.fullscreen) {
+      final scheme = theme.colorScheme;
       return Scaffold(
+        backgroundColor: scheme.surfaceContainer,
         appBar: AppBar(
+          backgroundColor: WidgetStateColor.resolveWith(
+            (s) => s.contains(WidgetState.scrolledUnder) ? scheme.surfaceContainerHigh : scheme.surfaceContainer,
+          ),
           leading: IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
           title: const Text('Edit labels'),
         ),
@@ -244,7 +257,7 @@ class _EditLabelsState extends ConsumerState<_EditLabels> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
-          child: Text('Edit labels', style: theme.textTheme.headlineSmall),
+          child: Text('Edit labels', style: theme.textTheme.headlineSmallEmphasized),
         ),
         Flexible(child: list),
         Padding(

@@ -720,7 +720,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
                     height: 48,
                     child: Row(
                       children: [
-                        Expanded(child: Text(_shelf.label, style: theme.textTheme.titleLarge)),
+                        Expanded(child: Text(_shelf.label, style: theme.textTheme.titleLargeEmphasized)),
                         if (_shelf == Shelf.trash && !_narrowed && shown.any((n) => n.owner == me))
                           TextButton.icon(
                             onPressed: () => _emptyTrash(shown),
@@ -756,7 +756,7 @@ class _HomePageState extends ConsumerState<HomePage> with _NoteActions, SingleTi
                                     const SizedBox(height: 20),
                                     Text(
                                       'Getting your notes',
-                                      style: theme.textTheme.titleMedium?.copyWith(
+                                      style: theme.textTheme.titleMediumEmphasized?.copyWith(
                                         color: theme.colorScheme.onSurfaceVariant,
                                       ),
                                     ),

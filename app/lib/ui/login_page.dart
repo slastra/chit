@@ -8,6 +8,7 @@ import '../state/providers.dart';
 import 'auth_layout.dart';
 import 'expressive.dart';
 import 'layout.dart';
+import 'theme.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -209,7 +210,7 @@ class _ForgotFormState extends State<_ForgotForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(_sent ? 'Check your email' : 'Reset your password', style: theme.textTheme.headlineSmall),
+          Text(_sent ? 'Check your email' : 'Reset your password', style: theme.textTheme.headlineSmallEmphasized),
           const SizedBox(height: 8),
           Text(
             _sent

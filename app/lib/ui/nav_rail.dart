@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../core/protocol.dart';
 import '../data/replica.dart';
 import '../state/providers.dart';
+import 'expressive.dart';
 import 'shelf.dart';
 import 'labels_ui.dart';
+import 'theme.dart';
 
 /// How the navigation rail shows: collapsed (96dp, icons over labels),
 /// expanded beside the content, or expanded as a modal over it.
@@ -206,98 +208,120 @@ class _RailItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final iconColor = selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant;
-    final labelColor = selected ? scheme.secondary : scheme.onSurfaceVariant;
-    final glyph = Icon(selected ? (selectedIcon ?? icon) : icon, size: 24, color: iconColor);
     final overlay = WidgetStateProperty.resolveWith(
       (s) => scheme.onSecondaryContainer.withValues(
         alpha: s.contains(WidgetState.pressed) ? 0.1 : (s.contains(WidgetState.hovered) ? 0.08 : 0.1),
       ),
     );
 
-    if (collapsed) {
-      // the indicator alone takes the ink; the whole item takes the tap
-      return Semantics(
-        button: true,
-        selected: selected,
-        label: label,
-        excludeSemantics: true,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const StadiumBorder(),
-          overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 64),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedContainer(
-                    duration: Durations.short4,
-                    curve: Easing.standard,
-                    width: 56,
-                    height: 32,
-                    decoration: ShapeDecoration(
-                      shape: const StadiumBorder(),
-                      color: selected ? scheme.secondaryContainer : Colors.transparent,
-                    ),
-                    child: glyph,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelMedium?.copyWith(color: labelColor),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Semantics(
-          button: true,
-          selected: selected,
-          child: Material(
-            color: selected ? scheme.secondaryContainer : Colors.transparent,
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
+    return SpringValue(
+      target: selected ? 1 : 0,
+      spring: Springs.expressiveFastEffects,
+      builder: (context, fx) {
+        final f = fx.clamp(0.0, 1.0);
+        final iconColor = Color.lerp(scheme.onSurfaceVariant, scheme.onSecondaryContainer, f)!;
+        final labelColor = Color.lerp(scheme.onSurfaceVariant, scheme.secondary, f)!;
+        final bg = Color.lerp(Colors.transparent, scheme.secondaryContainer, f)!;
+        final glyph = Icon(selected ? (selectedIcon ?? icon) : icon, size: 24, color: iconColor);
+
+        if (collapsed) {
+          // the indicator alone takes the ink; the whole item takes the tap
+          return Semantics(
+            button: true,
+            selected: selected,
+            label: label,
+            excludeSemantics: true,
             child: InkWell(
               onTap: onTap,
-              overlayColor: overlay,
-              child: SizedBox(
-                height: 56,
+              customBorder: const StadiumBorder(),
+              overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Row(
+                  padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+                  child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      glyph,
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelLarge?.copyWith(color: labelColor),
+                      SizedBox(
+                        width: 56,
+                        height: 32,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            SpringValue(
+                              target: selected ? 1 : 0,
+                              spring: Springs.expressiveFastSpatial,
+                              builder: (context, pill) => Transform.scale(
+                                scaleX: pill.clamp(0.0, 1.2),
+                                scaleY: 1,
+                                child: DecoratedBox(
+                                  decoration: ShapeDecoration(shape: const StadiumBorder(), color: bg),
+                                  child: const SizedBox(width: 56, height: 32),
+                                ),
+                              ),
+                            ),
+                            glyph,
+                          ],
                         ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: (selected ? theme.textTheme.labelMediumEmphasized : theme.textTheme.labelMedium)
+                            ?.copyWith(color: labelColor),
                       ),
                     ],
                   ),
                 ),
               ),
             ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Semantics(
+              button: true,
+              selected: selected,
+              child: Material(
+                color: bg,
+                shape: const StadiumBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onTap,
+                  overlayColor: overlay,
+                  child: SizedBox(
+                    height: 56,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          glyph,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: (selected ? theme.textTheme.labelLargeEmphasized : theme.textTheme.labelLarge)
+                                  ?.copyWith(color: labelColor),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

@@ -130,10 +130,13 @@ class _NotePageState extends ConsumerState<NotePage> {
     } else if (!_exists && !_listWhileNew) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _bodyFocus.requestFocus());
     }
+    // a full-screen note clears snackbars above its 64dp docked toolbar
+    if (!widget.inPane) noteSnackbarClearance = 64;
   }
 
   @override
   void dispose() {
+    if (!widget.inPane) noteSnackbarClearance = null;
     _leave();
     _life.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
@@ -633,15 +636,14 @@ class _NotePageState extends ConsumerState<NotePage> {
 
     final appTheme = Theme.of(context);
     final spec = ref.watch(themeSpecProvider).value;
-    final scheme = noteScheme(note?.color ?? '', appTheme.brightness);
     // Rebuilt whole (themeFor), never copied, so component themes such as
     // the app bar's follow the page's surface. In the pane an uncolored note
     // sits on the pane's container; a colored one on its color.
-    final theme = scheme != null
-        ? themeFor(scheme.copyWith(surface: scheme.primaryContainer, onSurface: scheme.onPrimaryContainer), spec)
-        : widget.inPane
-        ? themeFor(appTheme.colorScheme.copyWith(surface: appTheme.colorScheme.surfaceContainerHigh), spec)
-        : appTheme;
+    final theme =
+        noteTheme(note?.color ?? '', appTheme.brightness, spec) ??
+        (widget.inPane
+            ? themeFor(appTheme.colorScheme.copyWith(surface: appTheme.colorScheme.surfaceContainerHigh), spec)
+            : appTheme);
     // A theme only gets its type sizes when a Theme widget localizes it, so
     // a note color's theme, read here before that, would give 14dp titles
     final text = ThemeData.localize(
@@ -688,6 +690,7 @@ class _NotePageState extends ConsumerState<NotePage> {
       final was = state.archived;
       _setState('archived', !was);
       if (!was) {
+        if (!widget.inPane) noteSnackbarClearance = null;
         context.pop();
         showUndo('Note archived', _undo(Collections.noteState, 'archived', false));
       }
@@ -699,6 +702,7 @@ class _NotePageState extends ConsumerState<NotePage> {
         return;
       }
       _setNote('trashed', DateTime.now().toUtc().toIso8601String());
+      if (!widget.inPane) noteSnackbarClearance = null;
       context.pop();
       showUndo('Note moved to trash', _undo(Collections.notes, 'trashed', ''));
     }
@@ -724,6 +728,43 @@ class _NotePageState extends ConsumerState<NotePage> {
         if (mounted) this.context.pop();
       }
     }
+
+    final morePrimary = [
+      if (!roomy && _exists && note != null && (owned || shared))
+        SegmentedMenuItem(
+          icon: shared ? Icons.group_outlined : Icons.person_add_alt_outlined,
+          label: owned ? (shared ? 'Shared with' : 'Share') : 'Shared with you',
+          onPressed: () => showShareSheet(context, _id),
+        ),
+      // labels are the reader's own, viewers' too
+      if (!trashed)
+        SegmentedMenuItem(
+          icon: Icons.label_outline,
+          label: labels.isEmpty ? 'Add label' : 'Change labels',
+          onPressed: _labelNote,
+        ),
+      // a shortcut on Android's home screen that opens it
+      if (!trashed && note != null && (ref.watch(canPinNotesProvider).value ?? false))
+        SegmentedMenuItem(
+          icon: Icons.add_to_home_screen_outlined,
+          label: 'Add to home screen',
+          onPressed: () => unawaited(pinNote(lib, note)),
+        ),
+    ];
+    final moreDestructive = [
+      if (owned && _exists)
+        SegmentedMenuItem(
+          icon: trashed ? Icons.restore_from_trash_outlined : Icons.delete_outline,
+          label: trashed ? 'Restore' : 'Delete',
+          onPressed: trash,
+        ),
+      if (owned && trashed)
+        SegmentedMenuItem(
+          icon: Icons.delete_forever_outlined,
+          label: 'Delete forever',
+          onPressed: deleteForever,
+        ),
+    ];
 
     return Theme(
       data: theme,
@@ -772,56 +813,18 @@ class _NotePageState extends ConsumerState<NotePage> {
                 selectedIcon: const Icon(Icons.unarchive_outlined),
                 onPressed: _exists ? archive : null,
               ),
-              MenuAnchor(
-                style: segmentedMenuStyle,
-                builder: (context, ctl, _) => IconButton(
-                  tooltip: 'More options',
-                  icon: const Icon(Icons.more_vert),
-                  onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
-                ),
-                menuChildren: [
-                  SegmentedMenu(
-                    groups: [
-                      [
-                        if (!roomy && _exists && note != null && (owned || shared))
-                          SegmentedMenuItem(
-                            icon: shared ? Icons.group_outlined : Icons.person_add_alt_outlined,
-                            label: owned ? (shared ? 'Shared with' : 'Share') : 'Shared with you',
-                            onPressed: () => showShareSheet(context, _id),
-                          ),
-                        // labels are the reader's own, viewers' too
-                        if (!trashed)
-                          SegmentedMenuItem(
-                            icon: Icons.label_outline,
-                            label: labels.isEmpty ? 'Add label' : 'Change labels',
-                            onPressed: _labelNote,
-                          ),
-                        // a shortcut on Android's home screen that opens it
-                        if (!trashed && note != null && (ref.watch(canPinNotesProvider).value ?? false))
-                          SegmentedMenuItem(
-                            icon: Icons.add_to_home_screen_outlined,
-                            label: 'Add to home screen',
-                            onPressed: () => unawaited(pinNote(lib, note)),
-                          ),
-                      ],
-                      [
-                        if (owned && _exists)
-                          SegmentedMenuItem(
-                            icon: trashed ? Icons.restore_from_trash_outlined : Icons.delete_outline,
-                            label: trashed ? 'Restore' : 'Delete',
-                            onPressed: trash,
-                          ),
-                        if (owned && trashed)
-                          SegmentedMenuItem(
-                            icon: Icons.delete_forever_outlined,
-                            label: 'Delete forever',
-                            onPressed: deleteForever,
-                          ),
-                      ],
-                    ],
+              if (morePrimary.isNotEmpty || moreDestructive.isNotEmpty)
+                MenuAnchor(
+                  style: segmentedMenuStyle,
+                  builder: (context, ctl, _) => IconButton(
+                    tooltip: 'More options',
+                    icon: const Icon(Icons.more_vert),
+                    onPressed: () => ctl.isOpen ? ctl.close() : ctl.open(),
                   ),
-                ],
-              ),
+                  menuChildren: [
+                    SegmentedMenu(groups: [morePrimary, moreDestructive]),
+                  ],
+                ),
               const SizedBox(width: 4),
             ],
           ),
@@ -884,7 +887,7 @@ class _NotePageState extends ConsumerState<NotePage> {
                               controller: _title,
                               focusNode: _titleFocus,
                               readOnly: !editable,
-                              style: text.titleLarge,
+                              style: text.titleLargeEmphasized,
                               decoration: const InputDecoration(hintText: 'Title', border: InputBorder.none),
                               textInputAction: TextInputAction.next,
                               textCapitalization: TextCapitalization.sentences,
@@ -975,44 +978,53 @@ class _NotePageState extends ConsumerState<NotePage> {
                                   trailing: !editable
                                       ? null
                                       : MenuAnchor(
+                                          style: segmentedMenuStyle,
                                           builder: (context, menu, _) => IconButton(
                                             tooltip: 'Checked items',
                                             icon: const Icon(Icons.more_vert),
                                             onPressed: () => menu.isOpen ? menu.close() : menu.open(),
                                           ),
                                           menuChildren: [
-                                            MenuItemButton(
-                                              leadingIcon: const Icon(Icons.remove_done),
-                                              onPressed: () => _edit(
-                                                () => [
-                                                  for (final it in checked)
-                                                    _op(Collections.items, it.id, 'checked', false),
-                                                ],
-                                              ),
-                                              child: const Text('Uncheck all'),
-                                            ),
-                                            MenuItemButton(
-                                              leadingIcon: const Icon(Icons.delete_sweep_outlined),
-                                              onPressed: () {
-                                                _edit(
-                                                  () => [
-                                                    for (final it in checked)
-                                                      _op(Collections.items, it.id, 'deleted', true),
-                                                  ],
-                                                );
-                                                showUndo(
-                                                  checked.length == 1
-                                                      ? 'Checked item deleted'
-                                                      : '${checked.length} checked items deleted',
-                                                  () => _edit(
-                                                    () => [
-                                                      for (final it in checked)
-                                                        _op(Collections.items, it.id, 'deleted', false),
-                                                    ],
+                                            SegmentedMenu(
+                                              groups: [
+                                                [
+                                                  SegmentedMenuItem(
+                                                    icon: Icons.remove_done,
+                                                    label: 'Uncheck all',
+                                                    onPressed: () => _edit(
+                                                      () => [
+                                                        for (final it in checked)
+                                                          _op(Collections.items, it.id, 'checked', false),
+                                                      ],
+                                                    ),
                                                   ),
-                                                );
-                                              },
-                                              child: const Text('Delete checked items'),
+                                                ],
+                                                [
+                                                  SegmentedMenuItem(
+                                                    icon: Icons.delete_sweep_outlined,
+                                                    label: 'Delete checked items',
+                                                    onPressed: () {
+                                                      _edit(
+                                                        () => [
+                                                          for (final it in checked)
+                                                            _op(Collections.items, it.id, 'deleted', true),
+                                                        ],
+                                                      );
+                                                      showUndo(
+                                                        checked.length == 1
+                                                            ? 'Checked item deleted'
+                                                            : '${checked.length} checked items deleted',
+                                                        () => _edit(
+                                                          () => [
+                                                            for (final it in checked)
+                                                              _op(Collections.items, it.id, 'deleted', false),
+                                                          ],
+                                                        ),
+                                                      );
+                                                    },
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                           ],
                                         ),

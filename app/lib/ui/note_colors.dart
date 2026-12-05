@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'layout.dart';
+import 'theme.dart';
+import 'theme_spec.dart';
 
 /// Note colors by name (the server stores the name). Each hue seeds a tonal
 /// scheme, so a colored note reads well in light and dark alike. These use
@@ -36,6 +38,22 @@ ColorScheme? noteScheme(String name, Brightness brightness) {
       'gray' || 'brown' => DynamicSchemeVariant.neutral,
       _ => DynamicSchemeVariant.tonalSpot,
     },
+  );
+}
+
+/// The full theme for a colored note (its page and its drawings), or null
+/// when [name] is empty/uncolored. Rebuilt whole via [themeFor] so app bars,
+/// floating pills, toolbars, and menus adopt the note's hue seamlessly.
+ThemeData? noteTheme(String name, Brightness brightness, [ThemeSpec? spec]) {
+  final scheme = noteScheme(name, brightness);
+  if (scheme == null) return null;
+  return themeFor(
+    scheme.copyWith(
+      surface: scheme.primaryContainer,
+      onSurface: scheme.onPrimaryContainer,
+      surfaceContainer: Color.lerp(scheme.primaryContainer, scheme.onPrimaryContainer, 0.07)!,
+    ),
+    spec,
   );
 }
 
@@ -110,7 +128,7 @@ class _ColorSheet extends StatelessWidget {
           // stretched, so the sheet spans the window like the others
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Color', style: theme.textTheme.headlineSmall),
+            Text('Color', style: theme.textTheme.headlineSmallEmphasized),
             const SizedBox(height: 16),
             NoteSwatches(
               current: current,

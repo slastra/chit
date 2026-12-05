@@ -8,17 +8,18 @@ import 'package:material_ui/material_ui.dart';
 import 'attachments.dart';
 import 'expressive.dart';
 import 'note_routes.dart';
+import 'theme.dart';
 
 /// What a note made now starts with: the label being looked at, or a
 /// reminder when made from the Reminders shelf. The board keeps it current.
 final newNoteDefaults = ValueNotifier<({String? label, bool remind})>((label: null, remind: false));
 
-/// What a new note can start as.
+/// What a new note can start as (6 choices: M3 Expressive's FAB menu caps
+/// at 2 to 6 items, and the media picker covers photos and videos alike).
 enum NewKind {
   note('Note', Icons.edit_outlined),
   list('List', Icons.check_box_outlined),
-  image('Image', Icons.image_outlined),
-  video('Video', Icons.videocam_outlined),
+  media('Photo or video', Icons.photo_library_outlined),
   memo('Voice memo', Icons.mic_none),
   drawing('Drawing', Icons.draw_outlined),
   link('Link', Icons.link);
@@ -32,8 +33,12 @@ enum NewKind {
 /// or a `/new/<kind>` link): the board starts it once it is up.
 final requestedNote = ValueNotifier<NewKind?>(null);
 
-/// The kind a `/new/<kind>` link names ("memo" is the voice memo).
-NewKind? newKindNamed(String name) => NewKind.values.where((k) => k.name == name).firstOrNull;
+/// The kind a `/new/<kind>` link names ("memo" is the voice memo; "image"
+/// and "video" map to [NewKind.media]).
+NewKind? newKindNamed(String name) => switch (name) {
+  'image' || 'video' => NewKind.media,
+  _ => NewKind.values.where((k) => k.name == name).firstOrNull,
+};
 
 /// Starts a new note of [kind].
 Future<void> startNote(BuildContext context, NewKind kind) async {
@@ -47,11 +52,8 @@ Future<void> startNote(BuildContext context, NewKind kind) async {
       if (url == null || !context.mounted) return;
       final host = Uri.tryParse(url)?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '';
       await openNote(context, Uri(path: '/note/new', queryParameters: {'title': host, 'text': url}).toString());
-    case NewKind.image:
+    case NewKind.media:
       final picked = await pickFrom(context, AddSource.media);
-      if (context.mounted) await newNoteWithFiles(context, picked);
-    case NewKind.video:
-      final picked = await pickFrom(context, AddSource.videos);
       if (context.mounted) await newNoteWithFiles(context, picked);
     case NewKind.memo:
       final picked = await pickFrom(context, AddSource.memo);
@@ -137,43 +139,6 @@ class _LinkDialogState extends State<_LinkDialog> {
   );
 }
 
-/// Animates a value toward [target] on a Material motion spring, and builds
-/// with the current value (which overshoots, for the Expressive springs).
-/// With reduced motion it jumps.
-class SpringValue extends StatefulWidget {
-  const SpringValue({super.key, required this.target, required this.spring, required this.builder});
-  final double target;
-  final SpringDescription spring;
-  final Widget Function(BuildContext context, double value) builder;
-
-  @override
-  State<SpringValue> createState() => _SpringValueState();
-}
-
-class _SpringValueState extends State<SpringValue> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController.unbounded(vsync: this, value: widget.target)..addListener(() => setState(() {}));
-
-  @override
-  void didUpdateWidget(SpringValue old) {
-    super.didUpdateWidget(old);
-    if (old.target == widget.target) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _c.value = widget.target;
-    } else {
-      _c.animateWith(SpringSimulation(widget.spring, _c.value, widget.target, _c.velocity));
-    }
-  }
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context, _c.value);
-}
-
 /// Hover, focus and press, for shapes that answer to them.
 bool _active(Set<WidgetState> s) =>
     s.contains(WidgetState.pressed) || s.contains(WidgetState.hovered) || s.contains(WidgetState.focused);
@@ -219,7 +184,7 @@ class _NewNoteSplitButtonState extends State<NewNoteSplitButton> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final label = Theme.of(context).textTheme.titleMedium;
+    final label = Theme.of(context).textTheme.titleMediumEmphasized;
     ButtonStyle style(BorderRadius r, {EdgeInsets? padding, Color? background}) => FilledButton.styleFrom(
       minimumSize: const Size(_height, _height),
       fixedSize: const Size.fromHeight(_height),
@@ -403,6 +368,9 @@ class _NewNoteFabMenuState extends State<NewNoteFabMenu> with SingleTickerProvid
     // closed and settled, the menu is only its FAB, so the scaffold (and a
     // floating snackbar) sees a 56dp FAB rather than the whole menu's height
     final unfolded = _open || _shown.isAnimating;
+    // keep the unfolded items scrollable on short viewports (phone landscape)
+    final mq = MediaQuery.of(context);
+    final maxItemsHeight = (mq.size.height - mq.padding.vertical - 56 - 8 - 32).clamp(112.0, double.infinity);
     return PopScope(
       canPop: !_open,
       onPopInvokedWithResult: (didPop, _) {
@@ -417,18 +385,30 @@ class _NewNoteFabMenuState extends State<NewNoteFabMenu> with SingleTickerProvid
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (unfolded)
-                for (final (i, kind) in _kinds.indexed) ...[
-                  _FabMenuItem(
-                    kind: kind,
-                    visible: i >= n - shown,
-                    focusNode: i == 0 ? _firstItem : null,
-                    onPressed: () {
-                      _set(false);
-                      startNote(context, kind);
-                    },
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxItemsHeight),
+                  child: SingleChildScrollView(
+                    reverse: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (final (i, kind) in _kinds.indexed) ...[
+                          _FabMenuItem(
+                            kind: kind,
+                            visible: i >= n - shown,
+                            focusNode: i == 0 ? _firstItem : null,
+                            onPressed: () {
+                              _set(false);
+                              startNote(context, kind);
+                            },
+                          ),
+                          if (i < n - 1) const SizedBox(height: 4),
+                        ],
+                      ],
+                    ),
                   ),
-                  if (i < n - 1) const SizedBox(height: 4),
-                ],
+                ),
               if (unfolded) const SizedBox(height: 8),
               // a new note grows out of the FAB
               NoteOrigin(
@@ -497,7 +477,7 @@ class _FabMenuItem extends StatelessWidget {
                               Icon(kind.icon, size: 24, color: scheme.onPrimaryContainer),
                               Text(
                                 kind.label,
-                                style: Theme.of(context).textTheme.titleMedium
+                                style: Theme.of(context).textTheme.titleMediumEmphasized
                                     ?.copyWith(color: scheme.onPrimaryContainer),
                               ),
                             ],

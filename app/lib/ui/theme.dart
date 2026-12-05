@@ -154,3 +154,24 @@ BorderRadius cardRadius(BuildContext context) {
       ? shape.borderRadius.resolve(Directionality.of(context))
       : const BorderRadius.all(Radius.circular(12));
 }
+
+/// Material 3 Expressive emphasized typography (the heavier counterpart to
+/// each of the 15 baseline Material 3 type roles, used for editorial moments,
+/// headlines, active destinations, and selected controls).
+extension EmphasizedText on TextTheme {
+  TextStyle? get displayLargeEmphasized => displayLarge?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get displayMediumEmphasized => displayMedium?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get displaySmallEmphasized => displaySmall?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get headlineLargeEmphasized => headlineLarge?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get headlineMediumEmphasized => headlineMedium?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get headlineSmallEmphasized => headlineSmall?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get titleLargeEmphasized => titleLarge?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get titleMediumEmphasized => titleMedium?.copyWith(fontWeight: FontWeight.w600);
+  TextStyle? get titleSmallEmphasized => titleSmall?.copyWith(fontWeight: FontWeight.w600);
+  TextStyle? get bodyLargeEmphasized => bodyLarge?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get bodyMediumEmphasized => bodyMedium?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get bodySmallEmphasized => bodySmall?.copyWith(fontWeight: FontWeight.w500);
+  TextStyle? get labelLargeEmphasized => labelLarge?.copyWith(fontWeight: FontWeight.w600);
+  TextStyle? get labelMediumEmphasized => labelMedium?.copyWith(fontWeight: FontWeight.w600);
+  TextStyle? get labelSmallEmphasized => labelSmall?.copyWith(fontWeight: FontWeight.w600);
+}

@@ -31,11 +31,18 @@ class NoteLinks extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // On a full-page uncolored light note (surface == surfaceBright), a
+    // surfaceContainerLowest tile barely clears the page; surfaceContainer does.
+    final tileColor = theme.brightness == Brightness.light && scheme.surface == scheme.surfaceBright
+        ? scheme.surfaceContainer
+        : null;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: SegmentedList(
         padding: EdgeInsets.zero,
+        color: tileColor,
         children: [
           for (final uri in links)
             if (watchPreview(ref, uri) case final p?)

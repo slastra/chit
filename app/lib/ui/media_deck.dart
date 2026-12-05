@@ -199,16 +199,28 @@ class _SeekBarState extends State<SeekBar> with TickerProviderStateMixin {
   late final _wave = AnimationController(vsync: this, duration: const Duration(seconds: 1));
   late final _swell = AnimationController(vsync: this, duration: Durations.medium2);
   StreamSubscription<bool>? _playing;
+  bool _still = false;
 
   @override
   void initState() {
     super.initState();
-    _move(widget.player.state.playing);
     _playing = widget.player.stream.playing.listen(_move);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.disableAnimationsOf(context);
+    _move(widget.player.state.playing);
   }
 
   void _move(bool playing) {
     if (!mounted) return;
+    if (_still) {
+      _wave.stop();
+      _swell.value = 0;
+      return;
+    }
     if (playing && _dragging == null) {
       unawaited(_wave.repeat());
       unawaited(_swell.forward());
@@ -232,7 +244,9 @@ class _SeekBarState extends State<SeekBar> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final p = widget.player;
-    final style = Theme.of(context).textTheme.labelMedium?.copyWith(color: widget.color);
+    final style = Theme.of(
+      context,
+    ).textTheme.labelMedium?.copyWith(color: widget.color, fontFeatures: const [FontFeature.tabularFigures()]);
     return StreamBuilder(
       stream: p.stream.position,
       initialData: p.state.position,

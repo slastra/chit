@@ -12,6 +12,7 @@ import 'layout.dart';
 import 'labels_ui.dart';
 import 'password_ui.dart';
 import 'people.dart';
+import 'theme.dart';
 
 /// Whether this phone tells of other people's edits to shared notes.
 final _notifyActivityProvider = FutureProvider<bool>((ref) => activityEnabled(ref.watch(replicaProvider)));
@@ -155,7 +156,11 @@ class _Settings extends ConsumerWidget {
 
     if (fullscreen) {
       return Scaffold(
+        backgroundColor: scheme.surfaceContainer,
         appBar: AppBar(
+          backgroundColor: WidgetStateColor.resolveWith(
+            (s) => s.contains(WidgetState.scrolledUnder) ? scheme.surfaceContainerHigh : scheme.surfaceContainer,
+          ),
           leading: IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
           title: const Text('Settings'),
         ),
@@ -168,7 +173,7 @@ class _Settings extends ConsumerWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
-          child: Text('Settings', style: theme.textTheme.headlineSmall),
+          child: Text('Settings', style: theme.textTheme.headlineSmallEmphasized),
         ),
         Flexible(child: list),
         Padding(

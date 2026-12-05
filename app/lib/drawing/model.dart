@@ -11,6 +11,11 @@ import 'package:perfect_freehand/perfect_freehand.dart';
 /// on a phone lands in the same place on a desktop.
 const pageWidth = 1000.0;
 
+/// Sentinel stroke color meaning "follow the active surface's ink"
+/// (`onSurface` or `onPrimaryContainer`), so neutral strokes adapt cleanly
+/// across light, dark, dynamic, and colored note surfaces.
+const autoInk = 0;
+
 /// The brushes. Each draws with its own feel: the pen thins with speed or
 /// a stylus's pressure, the marker is even, the highlighter wide and see
 /// through.
@@ -32,7 +37,7 @@ enum Paper {
   const Paper(this.label);
   final String label;
 
-  static Paper named(String? name) => values.firstWhere((p) => p.name == name, orElse: () => plain);
+  static Paper named(String? name) => values.firstWhere((p) => p.name == name, orElse: () => dots);
 }
 
 /// One stroke: the points as drawn, in page units, with a stylus's
@@ -44,7 +49,8 @@ final class Stroke {
   final int id;
   final Brush brush;
 
-  /// ARGB, opaque: the highlighter's transparency is its own.
+  /// Opaque ARGB, or [autoInk] (`0`) to adopt the surface's ink. The
+  /// highlighter's transparency is its own.
   final int color;
 
   /// Width across, in page units.
@@ -94,7 +100,7 @@ final class Stroke {
     return Stroke(
       id: (j['id'] as num?)?.toInt() ?? 0,
       brush: Brush.named(j['brush'] as String?),
-      color: (j['color'] as num?)?.toInt() ?? 0xFF000000,
+      color: (j['color'] as num?)?.toInt() ?? autoInk,
       size: (j['size'] as num?)?.toDouble() ?? 4,
       points: [
         for (var i = 0; i + step <= flat.length; i += step)
@@ -111,7 +117,7 @@ num _round(double v, int by) {
 
 /// The page and its strokes, in drawing order.
 final class Drawing {
-  Drawing({this.width = pageWidth, required this.height, this.paper = Paper.plain, List<Stroke>? strokes})
+  Drawing({this.width = pageWidth, required this.height, this.paper = Paper.dots, List<Stroke>? strokes})
     : strokes = strokes ?? [];
 
   final double width;
@@ -124,7 +130,7 @@ final class Drawing {
   int get nextId => strokes.fold(0, (m, s) => math.max(m, s.id)) + 1;
 
   Map<String, Object?> toJson() => {
-    'v': 1,
+    'v': 2,
     'width': _round(width, 10),
     'height': _round(height, 10),
     'paper': paper.name,

@@ -23,6 +23,7 @@ import 'expressive.dart';
 import 'feedback.dart';
 import 'layout.dart';
 import 'media_deck.dart';
+import 'theme.dart';
 
 bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -33,11 +34,7 @@ enum AddSource {
   video('Record video', Icons.videocam_outlined),
   memo('Voice memo', Icons.mic_none),
   drawing('Drawing', Icons.draw_outlined),
-  file('File', Icons.attach_file),
-
-  /// Videos only: the new-note menu's Video (the Add menu's first choice
-  /// already covers them).
-  videos('Choose video', Icons.video_library_outlined);
+  file('File', Icons.attach_file);
 
   const AddSource(this.label, this.icon);
   final String label;
@@ -46,7 +43,6 @@ enum AddSource {
   /// The camera is Android's (the system camera, through image_picker).
   bool get available => switch (this) {
     photo || video => _android,
-    videos => false,
     _ => true,
   };
 
@@ -72,8 +68,6 @@ Future<List<NewFile>> pickFrom(BuildContext context, AddSource source) async {
     switch (source) {
       case AddSource.media:
         return _browserFiles('image/*,video/*');
-      case AddSource.videos:
-        return _browserFiles('video/*');
       case AddSource.file:
         return _browserFiles('');
       case AddSource.photo || AddSource.video || AddSource.memo || AddSource.drawing:
@@ -84,9 +78,6 @@ Future<List<NewFile>> pickFrom(BuildContext context, AddSource source) async {
     case AddSource.media:
       if (_android) return Future.wait((await images.pickMultipleMedia()).map(_fromXFile));
       return Future.wait((await FilePicker.pickFiles(type: FileType.media)).map(_fromPicked));
-    case AddSource.videos:
-      if (_android) return Future.wait((await images.pickMultiVideo()).map(_fromXFile));
-      return Future.wait((await FilePicker.pickFiles(type: FileType.video)).map(_fromPicked));
     case AddSource.photo:
       final f = await images.pickImage(source: ImageSource.camera);
       return f == null ? const [] : [await _fromXFile(f)];
@@ -97,7 +88,7 @@ Future<List<NewFile>> pickFrom(BuildContext context, AddSource source) async {
       final memo = await _recordVoiceMemo(context);
       return memo == null ? const [] : [memo];
     case AddSource.drawing:
-      final drawn = await openDrawing(context);
+      final drawn = await openDrawing(context, theme: Theme.of(context));
       return drawn == null ? const [] : [drawn];
     case AddSource.file:
       return Future.wait((await FilePicker.pickFiles()).map(_fromPicked));
@@ -296,7 +287,7 @@ class _MemoRecorderState extends State<_MemoRecorder> {
             Text(
               _error == null ? 'Recording' : "Can't record",
               textAlign: TextAlign.center,
-              style: theme.textTheme.headlineSmall,
+              style: theme.textTheme.headlineSmallEmphasized,
             ),
             const SizedBox(height: 16),
             if (_error case final e?)
@@ -309,7 +300,9 @@ class _MemoRecorderState extends State<_MemoRecorder> {
               Text(
                 formatDuration(elapsed),
                 textAlign: TextAlign.center,
-                style: theme.textTheme.displaySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                style: theme.textTheme.displaySmallEmphasized?.copyWith(
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
               const SizedBox(height: 16),
               Semantics(

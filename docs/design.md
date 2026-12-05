@@ -246,17 +246,21 @@ shows pictures shows it, the CLI and the shell included, and the server, sync an
 need nothing new. What makes it editable rides inside the PNG, in two private ancillary chunks
 (safe to copy, so other readers skip them):
 
-- `chDw`: the strokes, zlib-compressed JSON. `{v, width, height, paper, strokes: [{id,
+- `chDw`: the strokes, zlib-compressed JSON. `{v: 2, width, height, paper, strokes: [{id,
   brush, color, size, pressure?, points: [x, y, (p), ...]}]}`. Coordinates are in page units
   (a page is 1000 wide, whatever the screen), to a tenth; `p` is a stylus's pressure, 0 to 1,
   present only when the stroke had one. `brush` is `pen`, `marker` or `highlighter`; `paper`
-  is `plain`, `dots`, `lines` or `grid`.
+  is `dots` (default), `plain`, `lines` or `grid`. `color` is an opaque ARGB int, or `0` for
+  surface-adaptive ink (rendered in the active surface's `onSurface` / `onPrimaryContainer`).
 - `chBg`: for a marked-up photo, the photo's own bytes, so a later edit still moves or erases
   the marks over an untouched picture.
 
-Thumbnails are re-encoded and lose the chunks, so the editor always opens the original file. A
-PNG without `chDw` (any other picture) opens as the page to draw over, and saving it makes a
-new drawing beside it.
+Surface drawings (those with `chDw` and no `chBg`) render live from `chDw` inside the app so
+cards, colored notes, the note page, the viewer and the editor all adopt their own surface
+color and ink immediately, while the PNG pixels stay a self-contained rendered copy for the
+CLI, external viewers and Save a copy. Thumbnails are re-encoded and lose the chunks, so the
+editor (and live drawing preview) read the original file. A PNG without `chDw` (any other
+picture) opens as the page to draw over, and saving it makes a new drawing beside it.
 
 Attachments are never changed in place, so **an edit replaces**: the new version uploads as a
 new attachment whose queued upload names the one it `replaces`. The old one is hidden on this

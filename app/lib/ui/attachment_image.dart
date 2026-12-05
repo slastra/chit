@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/protocol.dart';
 import '../data/local_files.dart' as files;
 import '../data/media.dart';
+import '../drawing/preview.dart';
 import '../state/providers.dart';
 import 'expressive.dart' show popIn;
 import 'file_row.dart';
@@ -19,8 +20,9 @@ import 'theme.dart';
 
 /// An attachment's image: its local copy while it uploads, else a download
 /// (a thumbnail when [thumb] is given: "320x320" crops square, "1080x0"
-/// keeps the aspect). A tonal placeholder holds the place meanwhile.
-class AttachmentImage extends ConsumerStatefulWidget {
+/// keeps the aspect). Surface drawings render live from their `chDw` strokes
+/// so they adopt whatever surface sits behind them.
+class AttachmentImage extends StatelessWidget {
   const AttachmentImage(
     this.attachment, {
     super.key,
@@ -30,6 +32,7 @@ class AttachmentImage extends ConsumerStatefulWidget {
     this.height,
     this.placeholderHeight,
     this.poster = false,
+    this.ink,
   });
 
   final Attachment attachment;
@@ -44,11 +47,60 @@ class AttachmentImage extends ConsumerStatefulWidget {
   /// The placeholder's height before the image's own size is known.
   final double? placeholderHeight;
 
+  /// Surface ink for live-rendered surface drawings; defaults to the active
+  /// theme's `onSurface`.
+  final Color? ink;
+
   @override
-  ConsumerState<AttachmentImage> createState() => _AttachmentImageState();
+  Widget build(BuildContext context) {
+    Widget bitmap(BuildContext _) => _AttachmentBitmap(
+      attachment,
+      thumb: thumb,
+      fit: fit,
+      width: width,
+      height: height,
+      placeholderHeight: placeholderHeight,
+      poster: poster,
+    );
+    if (attachment.isDrawing && !poster) {
+      return DrawingPreview(
+        attachment,
+        fit: fit,
+        width: width,
+        height: height,
+        placeholderHeight: placeholderHeight,
+        ink: ink,
+        fallback: bitmap,
+      );
+    }
+    return bitmap(context);
+  }
 }
 
-class _AttachmentImageState extends ConsumerState<AttachmentImage> {
+class _AttachmentBitmap extends ConsumerStatefulWidget {
+  const _AttachmentBitmap(
+    this.attachment, {
+    this.thumb,
+    this.fit = BoxFit.cover,
+    this.width,
+    this.height,
+    this.placeholderHeight,
+    this.poster = false,
+  });
+
+  final Attachment attachment;
+  final bool poster;
+  final String? thumb;
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+  final double? placeholderHeight;
+
+  @override
+  ConsumerState<_AttachmentBitmap> createState() => _AttachmentBitmapState();
+}
+
+class _AttachmentBitmapState extends ConsumerState<_AttachmentBitmap> {
   Future<ImageProvider?>? _image;
   ImageProvider? _last;
   String _key = '';
@@ -300,14 +352,26 @@ class NoteImages extends StatelessWidget {
     );
     final theme = Theme.of(context);
     if (images.length == 1) {
-      // one picture: whole, in the card's corners
-      return ClipRRect(
-        borderRadius: cardRadius(context),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: maxHeight),
-          child: SizedBox(
-            width: double.infinity,
-            child: tile(images.first, thumb: '1080x0', width: double.infinity),
+      final single = images.first;
+      final radius = cardRadius(context);
+      // one picture: whole, in the card's corners; a surface drawing gets a
+      // quiet hairline so even plain paper reads as a tappable frame
+      return DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: single.isDrawing
+            ? BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55)),
+              )
+            : const BoxDecoration(),
+        child: ClipRRect(
+          borderRadius: radius,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: maxHeight),
+            child: SizedBox(
+              width: double.infinity,
+              child: tile(single, thumb: '1080x0', width: double.infinity),
+            ),
           ),
         ),
       );

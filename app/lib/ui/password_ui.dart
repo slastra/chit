@@ -10,6 +10,7 @@ import 'auth_layout.dart';
 import 'expressive.dart';
 import 'feedback.dart';
 import 'layout.dart';
+import 'theme.dart';
 
 /// Changes the signed-in account's password: the current one, then the
 /// new. Other devices are signed out; this one stays in.
@@ -82,7 +83,7 @@ class _ChangePasswordState extends ConsumerState<_ChangePassword> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Change password', style: theme.textTheme.headlineSmall),
+            Text('Change password', style: theme.textTheme.headlineSmallEmphasized),
             const SizedBox(height: 8),
             Text(
               'Your other devices will sign out and ask for the new one. This one stays signed in.',

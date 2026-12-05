@@ -75,7 +75,7 @@ class _Empty extends StatelessWidget {
               ),
             ),
           const SizedBox(height: 24),
-          Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: scheme.onSurfaceVariant)),
+          Text(text, style: Theme.of(context).textTheme.titleMediumEmphasized?.copyWith(color: scheme.onSurfaceVariant)),
         ],
       ),
     );

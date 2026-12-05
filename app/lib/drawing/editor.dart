@@ -1,5 +1,5 @@
-/// The drawing editor: a full-screen page of paper (or a photo) to draw
-/// on with a pen, marker or highlighter, erase, and lasso strokes to move,
+/// The drawing editor: a full-bleed surface canvas (or a photo) to draw on
+/// with a pen, marker or highlighter, erase, and lasso strokes to move,
 /// resize, copy or delete. Closing saves.
 library;
 
@@ -18,7 +18,7 @@ import '../data/media.dart';
 import '../ui/expressive.dart';
 import '../ui/feedback.dart';
 import '../ui/haptics.dart';
-import '../ui/layout.dart';
+import '../ui/theme.dart';
 import 'drawing_file.dart';
 import 'model.dart';
 import 'render.dart';
@@ -45,22 +45,25 @@ enum DrawTool {
   };
 }
 
-/// Inks to choose from: dark enough to read on paper, and white for a
-/// photo.
+/// Curated accent inks that read clearly on light, dark, dynamic, and colored
+/// Material surfaces alike. On surface drawings, [autoInk] leads the palette
+/// (adopting `onSurface` / `onPrimaryContainer`); on photos, black and white
+/// lead instead.
 const inks = <int>[
-  0xFF1F1F1F,
-  0xFF5F6368,
-  0xFFFFFFFF,
-  0xFFD93025,
-  0xFFE52592,
+  0xFF7A808A,
+  0xFFE05252,
+  0xFFE84A98,
   0xFFF29900,
-  0xFFFBD000,
-  0xFF1E8E3E,
-  0xFF12B5CB,
-  0xFF1A73E8,
-  0xFF9334E6,
-  0xFF8D6E63,
+  0xFFF5C400,
+  0xFF2E9E52,
+  0xFF16B5C9,
+  0xFF3B82F6,
+  0xFF9B5DE5,
+  0xFFA67C52,
 ];
+
+const _photoInks = <int>[0xFF1F1F1F, 0xFFFFFFFF, ...inks];
+const _surfaceInks = <int>[autoInk, ...inks];
 
 /// Each brush's sizes, in page units (a page is 1000 across).
 const sizes = <Brush, List<double>>{
@@ -70,13 +73,14 @@ const sizes = <Brush, List<double>>{
 };
 
 /// Each brush's color and size, kept for the next drawing while the app
-/// runs.
+/// runs. Pen defaults to [autoInk] so neutral strokes adapt to every surface.
 final _setting = <Brush, ({int color, double size})>{
-  Brush.pen: (color: inks[0], size: sizes[Brush.pen]![1]),
-  Brush.marker: (color: inks[9], size: sizes[Brush.marker]![1]),
-  Brush.highlighter: (color: inks[6], size: sizes[Brush.highlighter]![1]),
+  Brush.pen: (color: autoInk, size: sizes[Brush.pen]![1]),
+  Brush.marker: (color: 0xFF3B82F6, size: sizes[Brush.marker]![1]),
+  Brush.highlighter: (color: 0xFFF5C400, size: sizes[Brush.highlighter]![1]),
 };
 var _lastTool = DrawTool.pen;
+var _lastPaper = Paper.dots;
 
 /// What a drawing is called when saved: a name that marks it as a drawing
 /// (see [Attachment.isDrawing]) and says when.
@@ -90,12 +94,21 @@ String _stamp(DateTime d) {
 
 /// Opens the editor full screen. [source] is the file to open: a drawing
 /// saved here (its strokes come back), or any other picture to draw over.
-/// Null for a blank page. The answer is the saved PNG, or null when
-/// nothing was drawn or changed.
-Future<NewFile?> openDrawing(BuildContext context, {Future<Uint8List> Function()? source}) => Navigator.of(
-  context,
-  rootNavigator: true,
-).push<NewFile>(MaterialPageRoute(fullscreenDialog: true, builder: (_) => DrawingEditor(source: source)));
+/// Null for a blank page. Pass [theme] to adopt a colored note's surface.
+/// The answer is the saved PNG, or null when nothing was drawn or changed.
+Future<NewFile?> openDrawing(
+  BuildContext context, {
+  Future<Uint8List> Function()? source,
+  ThemeData? theme,
+}) => Navigator.of(context, rootNavigator: true).push<NewFile>(
+  MaterialPageRoute(
+    fullscreenDialog: true,
+    builder: (_) {
+      final editor = DrawingEditor(source: source);
+      return theme == null ? editor : Theme(data: theme, child: editor);
+    },
+  ),
+);
 
 class DrawingEditor extends StatefulWidget {
   const DrawingEditor({super.key, this.source});
@@ -114,8 +127,8 @@ final class DrawingLoadError implements Exception {
   String toString() => message;
 }
 
-/// The lasso and the selection's box: a fixed blue, since they sit on
-/// white paper or a photo whatever the app's theme.
+/// The lasso and selection box on a photo: a fixed blue that reads over
+/// arbitrary imagery. On a themed surface canvas, `colorScheme.primary` is used.
 const selectionColor = Color(0xFF1A73E8);
 
 /// The canvas, for tests.
@@ -134,9 +147,16 @@ class DrawingEditorState extends State<DrawingEditor> {
   bool _saving = false;
   DrawTool _tool = _lastTool;
 
+  /// Whether the floating brush color/size tray above the toolbar is open.
+  bool _trayOpen = false;
+
+  /// Held Spacebar on desktop for Figma/Excalidraw-style canvas panning.
+  bool _spaceDown = false;
+
   /// The view: screen pixels per page unit, and where the page's corner
   /// is on screen. [_fitted] while untouched, so a resize fits it again.
   double _zoom = 1;
+  double _fitZoom = 1;
   Offset _pan = Offset.zero;
   bool _fitted = true;
   Size _viewSize = Size.zero;
@@ -147,9 +167,11 @@ class DrawingEditorState extends State<DrawingEditor> {
   final _inkTick = ValueNotifier(0);
   int _version = 0;
 
-  /// The page with its finished strokes, recorded at [_pictureVersion].
+  /// The finished strokes (and photo, when marking up), recorded at
+  /// [_pictureVersion] so panning and zooming stay 120fps.
   ui.Picture? _picture;
   int _pictureVersion = -1;
+  int _pictureInk = 0;
 
   // pointers
   final _touches = <int, Offset>{};
@@ -178,16 +200,25 @@ class DrawingEditorState extends State<DrawingEditor> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onSpaceKey);
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onSpaceKey);
     _viewTick.dispose();
     _inkTick.dispose();
     _photo?.dispose();
     _picture?.dispose();
     super.dispose();
+  }
+
+  bool _onSpaceKey(KeyEvent e) {
+    if (e.logicalKey != LogicalKeyboardKey.space || !mounted) return false;
+    final down = e is KeyDownEvent || e is KeyRepeatEvent;
+    if (down != _spaceDown) setState(() => _spaceDown = down);
+    return false;
   }
 
   Future<void> _load() async {
@@ -210,10 +241,26 @@ class DrawingEditorState extends State<DrawingEditor> {
         _fitted = true;
         _version++;
       });
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('Drawing load failed: $e\n$st');
       if (mounted) setState(() => _error = e is DrawingLoadError ? e.message : "That picture couldn't be opened here.");
     }
   }
+
+  /// Active palette: [autoInk] + accents for surface drawings, black/white +
+  /// accents for photo markup.
+  List<int> get _palette => _photo == null ? _surfaceInks : _photoInks;
+
+  /// Effective stored color for a brush in the current mode: photos always
+  /// store concrete ink rather than [autoInk].
+  int _activeColor(Brush brush) {
+    final c = _setting[brush]!.color;
+    if (_photo != null && c == autoInk) return _photoInks[0];
+    if (_photo == null && (c == 0xFF1F1F1F || c == 0xFFFFFFFF)) return autoInk;
+    return c;
+  }
+
+  Color _displayColor(int color, ColorScheme scheme) => resolveInk(color, scheme.onSurface);
 
   // ---- view ------------------------------------------------------------------
 
@@ -221,27 +268,46 @@ class DrawingEditorState extends State<DrawingEditor> {
     if (size == _viewSize || size.isEmpty) return;
     _viewSize = size;
     if (widget.source == null && _d == null) {
-      // a blank page fills the window, and grows down as it is drawn on
-      _d = Drawing(height: math.max(pageWidth * 0.5, size.height * pageWidth / size.width));
+      // A blank canvas matches the viewport aspect ratio 1:1 (no minimum
+      // height floor that causes pillarboxes on widescreen desktops) and
+      // starts on the dot grid.
+      _d = Drawing(height: size.height * pageWidth / size.width, paper: _lastPaper);
+    } else if (widget.source == null && _d != null && _d!.isEmpty && _photo == null && _fitted) {
+      // Resizing an untouched blank window keeps it filling edge-to-edge.
+      _d!.height = size.height * pageWidth / size.width;
+      _version++;
     }
     if (_fitted) _fit();
   }
 
-  void _fit() {
+  void _fit({bool notify = false}) {
     final d = _d;
     if (d == null || _viewSize.isEmpty) return;
-    final across = _viewSize.width / d.width;
-    final whole = math.min(across, _viewSize.height / d.height);
-    // a tall page fits its width and scrolls; a short one shows whole
-    _zoom = d.height * across > _viewSize.height * 1.2 ? across : whole;
-    _pan = Offset((_viewSize.width - d.width * _zoom) / 2, math.max(0, (_viewSize.height - d.height * _zoom) / 2));
+    if (_photo != null) {
+      // Photos sit centered with subtle breathing room around their edges.
+      const pad = 16.0;
+      final availW = math.max(1.0, _viewSize.width - pad * 2);
+      final availH = math.max(1.0, _viewSize.height - pad * 2);
+      _zoom = _fitZoom = math.min(availW / d.width, availH / d.height);
+      _pan = Offset((_viewSize.width - d.width * _zoom) / 2, (_viewSize.height - d.height * _zoom) / 2);
+    } else {
+      // Surface drawings always span 100% of the viewport width edge-to-edge:
+      // taller pages scroll down, shorter ones center vertically with the
+      // dot grid continuing seamlessly above and below.
+      _zoom = _fitZoom = _viewSize.width / d.width;
+      _pan = Offset(0, math.max(0, (_viewSize.height - d.height * _zoom) / 2));
+    }
     _fitted = true;
+    if (notify) {
+      setState(() {});
+      _viewTick.value++;
+    }
   }
 
   double get _minZoom {
     final d = _d;
     if (d == null) return 0.1;
-    return 0.5 * math.min(_viewSize.width / d.width, _viewSize.height / d.height);
+    return 0.4 * math.min(_viewSize.width / d.width, _viewSize.height / d.height);
   }
 
   double get _maxZoom => 8 * (_viewSize.width / pageWidth);
@@ -251,16 +317,18 @@ class DrawingEditorState extends State<DrawingEditor> {
   void _setView(double zoom, Offset pan) {
     final d = _d;
     if (d == null) return;
+    final wasFitted = _fitted;
     _zoom = _clampZoom(zoom);
     // keep some of the page in view whatever the pan
     final w = d.width * _zoom, h = d.height * _zoom;
-    final slack = 80.0;
+    final slack = _photo == null ? math.max(160.0, _viewSize.width * 0.25) : 80.0;
     double keep(double v, double extent, double view) => extent + 2 * slack <= view
         ? (view - extent) / 2
         : v.clamp(math.min(view - extent - slack, slack), math.max(view - extent - slack, slack));
     _pan = Offset(keep(pan.dx, w, _viewSize.width), keep(pan.dy, h, _viewSize.height));
     _fitted = false;
     _viewTick.value++;
+    if (wasFitted) setState(() {});
   }
 
   void _zoomAround(Offset focal, double factor) {
@@ -280,10 +348,13 @@ class DrawingEditorState extends State<DrawingEditor> {
 
   void _down(PointerDownEvent e) {
     if (_d == null || _saving) return;
+    if (_trayOpen) setState(() => _trayOpen = false);
     if (_stylus(e)) _stylusSeen = true;
     final touch = e.kind == PointerDeviceKind.touch;
-    final middle = e.kind == PointerDeviceKind.mouse && e.buttons & kMiddleMouseButton != 0;
-    if (touch || middle) _touches[e.pointer] = e.localPosition;
+    final panMouse =
+        e.kind == PointerDeviceKind.mouse &&
+        ((e.buttons & kMiddleMouseButton != 0) || (_spaceDown && (e.buttons & kPrimaryMouseButton != 0)));
+    if (touch || panMouse) _touches[e.pointer] = e.localPosition;
 
     // a second finger while the first was drawing: it was a pinch
     if (touch && _touches.length > 1 && _inkPointer != null && _drag != _Drag.view) {
@@ -291,7 +362,7 @@ class DrawingEditorState extends State<DrawingEditor> {
     }
     final draws =
         _inkPointer == null &&
-        !middle &&
+        !panMouse &&
         (!touch || (!_stylusSeen && _touches.length == 1)) &&
         (e.kind != PointerDeviceKind.mouse || e.buttons & kPrimaryMouseButton != 0);
     if (draws) {
@@ -468,7 +539,15 @@ class DrawingEditorState extends State<DrawingEditor> {
         final pts = _live!;
         final setting = _setting[_liveBrush]!;
         _commit(
-          Added([Stroke(id: d.nextId, brush: _liveBrush, color: setting.color, size: setting.size, points: pts)]),
+          Added([
+            Stroke(
+              id: d.nextId,
+              brush: _liveBrush,
+              color: _activeColor(_liveBrush),
+              size: setting.size,
+              points: pts,
+            ),
+          ]),
         );
         _grow(pts);
       case _Drag.erase:
@@ -621,16 +700,37 @@ class DrawingEditorState extends State<DrawingEditor> {
   void _setPaper(Paper p) {
     final d = _d;
     if (d == null || d.paper == p) return;
+    _lastPaper = p;
     _commit(PaperChanged(d.paper, p));
   }
 
   void _setTool(DrawTool t) {
-    if (t == _tool) return;
+    if (t == _tool) {
+      // Tapping the active brush again toggles its color/size tray.
+      if (t.brush != null) {
+        tick();
+        setState(() => _trayOpen = !_trayOpen);
+      }
+      return;
+    }
     tick();
     if (t != DrawTool.lasso) _clearSelection();
     // the next drawing starts with the last brush (not the eraser or lasso)
     if (t.brush != null) _lastTool = t;
-    setState(() => _tool = t);
+    setState(() {
+      _tool = t;
+      if (t.brush == null) _trayOpen = false;
+    });
+  }
+
+  void _setInkColor(Brush brush, int color) {
+    tick();
+    setState(() => _setting[brush] = (color: color, size: _setting[brush]!.size));
+  }
+
+  void _setInkSize(Brush brush, double size) {
+    tick();
+    setState(() => _setting[brush] = (color: _setting[brush]!.color, size: size));
   }
 
   // ---- leaving ---------------------------------------------------------------
@@ -643,9 +743,19 @@ class DrawingEditorState extends State<DrawingEditor> {
       Navigator.pop(context);
       return;
     }
-    setState(() => _saving = true);
+    final scheme = Theme.of(context).colorScheme;
+    setState(() {
+      _saving = true;
+      _trayOpen = false;
+    });
     try {
-      final png = await exportDrawing(d, photo: _photo, photoBytes: _photoBytes);
+      final png = await exportDrawing(
+        d,
+        photo: _photo,
+        photoBytes: _photoBytes,
+        background: scheme.surface,
+        onSurface: scheme.onSurface,
+      );
       if (!mounted) return;
       bump();
       Navigator.pop<NewFile>(context, (
@@ -679,27 +789,16 @@ class DrawingEditorState extends State<DrawingEditor> {
     if (mounted) Navigator.pop(context);
   }
 
-  // ---- color and size ----------------------------------------------------------
-
-  Future<void> _pickInk() async {
-    final brush = _tool.brush;
-    if (brush == null) return;
-    await showAdaptive<void>(
-      context,
-      maxWidth: 400,
-      maxHeight: 420,
-      build: (context, inDialog) =>
-          _InkPicker(brush: brush, inDialog: inDialog, onChanged: (s) => setState(() => _setting[brush] = s)),
-    );
-  }
-
   // ---- building ----------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final d = _d;
     final selecting = _selected.isNotEmpty;
+    final markupLabel = _photo != null && (d?.isEmpty ?? true);
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -712,7 +811,17 @@ class DrawingEditorState extends State<DrawingEditor> {
           const SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true): _redo,
           const SingleActivator(LogicalKeyboardKey.keyZ, meta: true, shift: true): _redo,
           const SingleActivator(LogicalKeyboardKey.keyY, control: true): _redo,
-          const SingleActivator(LogicalKeyboardKey.escape): () => selecting ? _clearSelection() : unawaited(close()),
+          const SingleActivator(LogicalKeyboardKey.digit0, control: true): () => _fit(notify: true),
+          const SingleActivator(LogicalKeyboardKey.digit0, meta: true): () => _fit(notify: true),
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (_trayOpen) {
+              setState(() => _trayOpen = false);
+            } else if (selecting) {
+              _clearSelection();
+            } else {
+              unawaited(close());
+            }
+          },
           if (selecting) ...{
             const SingleActivator(LogicalKeyboardKey.delete): _deleteSelected,
             const SingleActivator(LogicalKeyboardKey.backspace): _deleteSelected,
@@ -723,46 +832,23 @@ class DrawingEditorState extends State<DrawingEditor> {
         child: Focus(
           autofocus: true,
           child: Scaffold(
-            backgroundColor: scheme.surfaceContainerHigh,
-            appBar: AppBar(
-              backgroundColor: scheme.surfaceContainerHigh,
-              leading: IconButton(
-                tooltip: 'Done',
-                icon: const Icon(Icons.arrow_back),
-                onPressed: _saving ? null : () => unawaited(close()),
-              ),
-              title: Text(_photo != null && (d?.isEmpty ?? true) ? 'Mark up' : drawingName),
-              actions: [
-                IconButton(
-                  tooltip: 'Undo',
-                  icon: const Icon(Icons.undo),
-                  onPressed: _history.canUndo && !_saving ? _undo : null,
-                ),
-                IconButton(
-                  tooltip: 'Redo',
-                  icon: const Icon(Icons.redo),
-                  onPressed: _history.canRedo && !_saving ? _redo : null,
-                ),
-                _MoreMenu(
-                  paper: d?.paper,
-                  onPaper: _photo == null ? _setPaper : null,
-                  onClear: d == null || d.isEmpty ? null : _clearPage,
-                  onDiscard: _discard,
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
-            body: _body(scheme),
+            backgroundColor: _photo == null ? scheme.surface : scheme.surfaceContainerLow,
+            body: _body(theme, scheme, markupLabel: markupLabel),
           ),
         ),
       ),
     );
   }
 
-  Widget _body(ColorScheme scheme) {
+  Widget _body(ThemeData theme, ColorScheme scheme, {required bool markupLabel}) {
     if (_error case final e?) {
-      return Center(
-        child: Text(e, style: TextStyle(color: scheme.onSurfaceVariant)),
+      return Stack(
+        children: [
+          Center(
+            child: Text(e, style: TextStyle(color: scheme.onSurfaceVariant)),
+          ),
+          _topChrome(theme, scheme, markupLabel: false),
+        ],
       );
     }
     return LayoutBuilder(
@@ -771,13 +857,19 @@ class DrawingEditorState extends State<DrawingEditor> {
         final d = _d;
         if (d == null) return const Center(child: LoadingIndicator());
         final selecting = _selected.isNotEmpty && _drag != _Drag.move && _drag != _Drag.scale;
+        final wide = box.maxWidth >= 680;
+        final accent = _photo == null ? scheme.primary : selectionColor;
+        final cursor = _spaceDown
+            ? (_drag == _Drag.view ? SystemMouseCursors.grabbing : SystemMouseCursors.grab)
+            : SystemMouseCursors.precise;
+
         return Stack(
           children: [
             Positioned.fill(
               child: Semantics(
                 label: 'Drawing page',
                 child: MouseRegion(
-                  cursor: SystemMouseCursors.precise,
+                  cursor: cursor,
                   child: Listener(
                     key: pageKey,
                     behavior: HitTestBehavior.opaque,
@@ -792,8 +884,8 @@ class DrawingEditorState extends State<DrawingEditor> {
                     child: RepaintBoundary(
                       child: CustomPaint(
                         isComplex: true,
-                        painter: _PagePainter(this, shadow: scheme.shadow),
-                        foregroundPainter: _OverlayPainter(this, accent: selectionColor),
+                        painter: _PagePainter(this, scheme: scheme),
+                        foregroundPainter: _OverlayPainter(this, scheme: scheme, accent: accent),
                         size: Size.infinite,
                       ),
                     ),
@@ -801,16 +893,23 @@ class DrawingEditorState extends State<DrawingEditor> {
                 ),
               ),
             ),
-            if (_saving) const Positioned.fill(child: Center(child: LoadingIndicator())),
+            if (_saving) const Positioned.fill(child: Center(child: LoadingIndicator(contained: true))),
+            _topChrome(theme, scheme, markupLabel: markupLabel),
             Positioned(
               left: 16,
               right: 16,
               bottom: 16 + MediaQuery.paddingOf(context).bottom,
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: Durations.short4,
-                  child: selecting ? _selectionBar() : _toolBar(scheme),
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!selecting && _tool.brush != null) _brushTray(theme, scheme, _tool.brush!),
+                  Center(
+                    child: AnimatedSwitcher(
+                      duration: Durations.short4,
+                      child: selecting ? _selectionBar() : _toolBar(scheme, wide: wide),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -819,29 +918,232 @@ class DrawingEditorState extends State<DrawingEditor> {
     );
   }
 
-  Widget _toolBar(ColorScheme scheme) {
+  /// Floating M3 Expressive top pills: left holds Done (and Mark up / zoom
+  /// reset when relevant), right holds Undo, Redo, and Paper/More. The space
+  /// between them passes pointers straight through to the canvas.
+  Widget _topChrome(ThemeData theme, ColorScheme scheme, {required bool markupLabel}) {
+    final d = _d;
+    final zoomPct = _fitZoom > 0 ? (_zoom / _fitZoom * 100).round() : 100;
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Row(
+            children: [
+              _FloatingPill(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Done',
+                      icon: const Icon(Icons.arrow_back),
+                      onPressed: _saving ? null : () => unawaited(close()),
+                    ),
+                    if (markupLabel)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 16),
+                        child: Text(
+                          'Mark up',
+                          style: theme.textTheme.titleSmallEmphasized?.copyWith(color: scheme.onSurface),
+                        ),
+                      )
+                    else if (!_fitted)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(end: 6),
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _fit(notify: true),
+                          child: Text(
+                            '$zoomPct%',
+                            style: theme.textTheme.labelMediumEmphasized?.copyWith(
+                              color: scheme.primary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              _FloatingPill(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Undo',
+                      icon: const Icon(Icons.undo),
+                      onPressed: _history.canUndo && !_saving ? _undo : null,
+                    ),
+                    IconButton(
+                      tooltip: 'Redo',
+                      icon: const Icon(Icons.redo),
+                      onPressed: _history.canRedo && !_saving ? _redo : null,
+                    ),
+                    _MoreMenu(
+                      paper: d?.paper,
+                      onPaper: _photo == null ? _setPaper : null,
+                      onResetView: !_fitted ? () => _fit(notify: true) : null,
+                      onClear: d == null || d.isEmpty ? null : _clearPage,
+                      onDiscard: _discard,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Expandable brush style tray floating directly above the drawing toolbar:
+  /// M3E connected size selector + curated ink swatches, animated on springs.
+  Widget _brushTray(ThemeData theme, ColorScheme scheme, Brush brush) {
+    final setting = _setting[brush]!;
+    final activeColor = _activeColor(brush);
+    final palette = _palette;
+    final brushSizes = sizes[brush]!;
+    return SpringValue(
+      target: _trayOpen ? 1 : 0,
+      spring: Springs.expressiveFastSpatial,
+      builder: (context, s) => SpringValue(
+        target: _trayOpen ? 1 : 0,
+        spring: Springs.expressiveFastEffects,
+        builder: (context, op) {
+          final alpha = op.clamp(0.0, 1.0);
+          if (alpha <= 0.01 && !_trayOpen) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: IgnorePointer(
+              ignoring: !_trayOpen,
+              child: Opacity(
+                opacity: alpha,
+                child: Transform.translate(
+                  offset: Offset(0, (1 - s) * 14),
+                  child: Transform.scale(
+                    scale: (0.92 + 0.08 * s).clamp(0.85, 1.06),
+                    alignment: Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Material(
+                        color: scheme.surfaceContainer,
+                        elevation: 3,
+                        shadowColor: scheme.shadow,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 12,
+                            children: [
+                              _SizeGroup(
+                                sizes: brushSizes,
+                                selected: setting.size,
+                                color: _displayColor(activeColor, scheme),
+                                brush: brush,
+                                onSelected: (v) => _setInkSize(brush, v),
+                              ),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final c in palette)
+                                    _Swatch(
+                                      color: _displayColor(c, scheme),
+                                      selected: c == activeColor,
+                                      adaptive: c == autoInk,
+                                      outline: scheme.outlineVariant,
+                                      ring: scheme.primary,
+                                      onTap: () => _setInkColor(brush, c),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _toolBar(ColorScheme scheme, {required bool wide}) {
     final brush = _tool.brush;
     final setting = brush == null ? null : _setting[brush]!;
+    final activeColor = brush == null ? null : _activeColor(brush);
+    final palette = _palette;
+    // Quick inline swatches on wide/desktop screens: adaptive ink + 4 accents,
+    // swapping the last slot if the user picked another color from the tray.
+    final quickColors = [
+      palette[0],
+      0xFFE05252,
+      0xFF3B82F6,
+      0xFF2E9E52,
+      0xFFF5C400,
+    ];
+    if (activeColor != null && !quickColors.contains(activeColor)) {
+      quickColors[quickColors.length - 1] = activeColor;
+    }
+
     return FloatingToolbar(
       key: const ValueKey('tools'),
       children: [
         for (final t in DrawTool.values)
-          IconButton(
-            tooltip: t.label,
-            isSelected: t == _tool,
-            style: IconButton.styleFrom(
-              backgroundColor: t == _tool ? scheme.secondaryContainer : null,
-              foregroundColor: t == _tool ? scheme.onSecondaryContainer : null,
-            ),
-            icon: SymbolIcon(t == _tool ? t.selectedIcon : t.icon),
+          _ToolButton(
+            tool: t,
+            selected: t == _tool,
+            inkColor: t.brush == null ? null : _displayColor(_activeColor(t.brush!), scheme),
             onPressed: () => _setTool(t),
           ),
-        if (setting != null) ...[
-          SizedBox(height: 32, child: VerticalDivider(width: 8, color: scheme.outlineVariant)),
+        if (setting != null && activeColor != null) ...[
+          SizedBox(height: 28, child: VerticalDivider(width: 10, color: scheme.outlineVariant)),
+          if (wide) ...[
+            for (final c in quickColors)
+              _Swatch(
+                color: _displayColor(c, scheme),
+                size: 32,
+                selected: c == activeColor,
+                adaptive: c == autoInk,
+                outline: scheme.outlineVariant,
+                ring: scheme.primary,
+                onTap: () => _setInkColor(brush!, c),
+              ),
+            const SizedBox(width: 2),
+          ],
           IconButton(
-            tooltip: 'Color and size',
-            onPressed: _pickInk,
-            icon: _InkDot(color: Color(setting.color), size: setting.size, brush: brush!, outline: scheme.outline),
+            tooltip: _trayOpen ? 'Hide brush options' : 'Color and size',
+            isSelected: _trayOpen,
+            style: IconButton.styleFrom(
+              backgroundColor: _trayOpen ? scheme.secondaryContainer : null,
+              foregroundColor: _trayOpen ? scheme.onSecondaryContainer : null,
+            ),
+            onPressed: () {
+              tick();
+              setState(() => _trayOpen = !_trayOpen);
+            },
+            icon: _InkDot(
+              color: _displayColor(activeColor, scheme),
+              size: setting.size,
+              brush: brush!,
+              outline: scheme.outline,
+            ),
           ),
         ],
       ],
@@ -860,22 +1162,226 @@ class DrawingEditorState extends State<DrawingEditor> {
   );
 }
 
-/// The page and everything finished on it, recorded once per change and
-/// replayed as the view moves.
-class _PagePainter extends CustomPainter {
-  _PagePainter(this.s, {required this.shadow}) : super(repaint: s._viewTick);
-  final DrawingEditorState s;
-  final Color shadow;
+/// Compact M3 Expressive floating pill container for top canvas controls.
+class _FloatingPill extends StatelessWidget {
+  const _FloatingPill({required this.child});
+  final Widget child;
 
-  ui.Picture _pictureOf(Drawing d) {
-    if (s._picture case final p? when s._pictureVersion == s._version) return p;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainer,
+      elevation: 2,
+      shadowColor: scheme.shadow,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        height: 48,
+        child: Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: child),
+      ),
+    );
+  }
+}
+
+/// A tool button in the floating drawing toolbar: shows its Material Symbol
+/// and, for brushes, a subtle ink color indicator bar underneath.
+class _ToolButton extends StatelessWidget {
+  const _ToolButton({required this.tool, required this.selected, required this.onPressed, this.inkColor});
+  final DrawTool tool;
+  final bool selected;
+  final Color? inkColor;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: tool.label,
+      isSelected: selected,
+      style: IconButton.styleFrom(
+        backgroundColor: selected ? scheme.secondaryContainer : null,
+        foregroundColor: selected ? scheme.onSecondaryContainer : null,
+      ),
+      onPressed: onPressed,
+      icon: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          SymbolIcon(selected ? tool.selectedIcon : tool.icon),
+          if (inkColor case final ink?)
+            Positioned(
+              bottom: -5,
+              child: Container(
+                width: selected ? 14 : 8,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: tool == DrawTool.highlighter ? ink.withValues(alpha: 0.7) : ink,
+                  borderRadius: BorderRadius.circular(2),
+                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5), width: 0.5),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// M3 Expressive connected pill selector for brush stroke widths.
+class _SizeGroup extends StatelessWidget {
+  const _SizeGroup({
+    required this.sizes,
+    required this.selected,
+    required this.color,
+    required this.brush,
+    required this.onSelected,
+  });
+  final List<double> sizes;
+  final double selected;
+  final Color color;
+  final Brush brush;
+  final ValueChanged<double> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dotColor = brush == Brush.highlighter ? color.withValues(alpha: 0.65) : color;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 2,
+      children: [
+        for (final (i, size) in sizes.indexed)
+          _SizeSegment(
+            index: i,
+            first: i == 0,
+            last: i == sizes.length - 1,
+            selected: size == selected,
+            dotDiameter: 5.0 + i * 3.8,
+            dotColor: dotColor,
+            outline: scheme.outlineVariant,
+            onTap: () => onSelected(size),
+          ),
+      ],
+    );
+  }
+}
+
+class _SizeSegment extends StatefulWidget {
+  const _SizeSegment({
+    required this.index,
+    required this.first,
+    required this.last,
+    required this.selected,
+    required this.dotDiameter,
+    required this.dotColor,
+    required this.outline,
+    required this.onTap,
+  });
+  final int index;
+  final bool first;
+  final bool last;
+  final bool selected;
+  final double dotDiameter;
+  final Color dotColor;
+  final Color outline;
+  final VoidCallback onTap;
+
+  @override
+  State<_SizeSegment> createState() => _SizeSegmentState();
+}
+
+class _SizeSegmentState extends State<_SizeSegment> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final on = widget.selected;
+    const outer = 20.0;
+    final targetInner = on ? outer : (_pressed ? 4.0 : 8.0);
+    return Semantics(
+      button: true,
+      selected: on,
+      label: 'Size ${widget.index + 1}',
+      child: SpringValue(
+        target: targetInner,
+        spring: Springs.expressiveFastSpatial,
+        builder: (context, inner) {
+          final r = Radius.circular(inner.clamp(0.0, outer));
+          const end = Radius.circular(outer);
+          final shape = RoundedRectangleBorder(
+            borderRadius: BorderRadiusDirectional.horizontal(
+              start: on || widget.first ? end : r,
+              end: on || widget.last ? end : r,
+            ).resolve(Directionality.of(context)),
+          );
+          return SpringValue(
+            target: on ? 1 : 0,
+            spring: Springs.expressiveFastEffects,
+            builder: (context, t) => Container(
+              width: 48,
+              height: 40,
+              decoration: ShapeDecoration(
+                color: Color.lerp(scheme.surfaceContainerHigh, scheme.secondaryContainer, t.clamp(0.0, 1.0)),
+                shape: shape,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: widget.onTap,
+                  onHighlightChanged: (v) {
+                    if (v != _pressed) setState(() => _pressed = v);
+                  },
+                  child: Center(
+                    child: Container(
+                      width: widget.dotDiameter,
+                      height: widget.dotDiameter,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: widget.dotColor,
+                        border: Border.all(color: widget.outline.withValues(alpha: 0.45), width: 0.75),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// The surface (or photo) and everything finished on it. Finished strokes are
+/// recorded into a cached Picture once per change; the surface and dot grid
+/// tile cleanly across the entire viewport so desktop windows fill edge-to-edge.
+class _PagePainter extends CustomPainter {
+  _PagePainter(this.s, {required this.scheme}) : super(repaint: s._viewTick);
+  final DrawingEditorState s;
+  final ColorScheme scheme;
+
+  ui.Picture _strokesPicture(Drawing d) {
+    final inkKey = scheme.onSurface.toARGB32();
+    if (s._picture case final p? when s._pictureVersion == s._version && s._pictureInk == inkKey) {
+      return p;
+    }
     s._picture?.dispose();
     final rec = ui.PictureRecorder();
     final canvas = Canvas(rec);
-    paintPaper(canvas, d, photo: s._photo);
-    // strokes being erased, or selected (drawn by the overlay as they move)
-    paintStrokes(canvas, d.strokes, skip: {...s._erasing, ...s._selected});
+    if (s._photo case final photo?) {
+      paintPaper(canvas, d, photo: photo, background: scheme.surface);
+    }
+    paintStrokes(
+      canvas,
+      d.strokes,
+      skip: {...s._erasing, ...s._selected},
+      onSurface: scheme.onSurface,
+    );
     s._pictureVersion = s._version;
+    s._pictureInk = inkKey;
     return s._picture = rec.endRecording();
   }
 
@@ -884,25 +1390,62 @@ class _PagePainter extends CustomPainter {
     final d = s._d;
     if (d == null) return;
     final page = s._pan & Size(d.width * s._zoom, d.height * s._zoom);
-    canvas.drawShadow(Path()..addRect(page), shadow, 2, false);
+
+    if (s._photo != null) {
+      final rrect = RRect.fromRectAndRadius(page, const Radius.circular(12));
+      canvas.drawShadow(Path()..addRRect(rrect), scheme.shadow, 4, false);
+      canvas
+        ..save()
+        ..clipRRect(rrect)
+        ..translate(s._pan.dx, s._pan.dy)
+        ..scale(s._zoom)
+        ..drawPicture(_strokesPicture(d))
+        ..restore();
+      return;
+    }
+
+    // Blank/surface drawing: full-bleed surface + seamless edge-to-edge rules
+    // across the entire viewport in page-aligned coordinates.
+    canvas.drawRect(Offset.zero & size, Paint()..color = scheme.surface);
+    final visible = Rect.fromLTWH(-s._pan.dx / s._zoom, -s._pan.dy / s._zoom, size.width / s._zoom, size.height / s._zoom);
+    final screenDot = (1.55 * math.sqrt(s._zoom)).clamp(1.15, 2.5);
     canvas
       ..save()
-      ..clipRect(page)
       ..translate(s._pan.dx, s._pan.dy)
-      ..scale(s._zoom)
-      ..drawPicture(_pictureOf(d))
+      ..scale(s._zoom);
+    paintPaperRules(
+      canvas,
+      visible,
+      d.paper,
+      ruleColor: paperRuleColor(scheme.onSurface),
+      lineWidth: (1.1 / s._zoom).clamp(0.7, 2.0),
+      dotRadius: screenDot / s._zoom,
+    );
+    canvas
+      ..drawPicture(_strokesPicture(d))
       ..restore();
+
+    // When zoomed out below the fitted view, hint the saved page boundary softly.
+    if (!s._fitted && s._zoom < s._fitZoom * 0.92) {
+      final guide = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = scheme.outlineVariant.withValues(alpha: 0.55);
+      _OverlayPainter._dashed(canvas, page, guide);
+    }
   }
 
   @override
-  bool shouldRepaint(_PagePainter old) => true;
+  bool shouldRepaint(_PagePainter old) => old.scheme != scheme;
 }
 
 /// What moves with the pointer: the stroke being drawn, the lasso's loop,
 /// and the selection with its box and resize handle.
 class _OverlayPainter extends CustomPainter {
-  _OverlayPainter(this.s, {required this.accent}) : super(repaint: Listenable.merge([s._inkTick, s._viewTick]));
+  _OverlayPainter(this.s, {required this.scheme, required this.accent})
+    : super(repaint: Listenable.merge([s._inkTick, s._viewTick]));
   final DrawingEditorState s;
+  final ColorScheme scheme;
   final Color accent;
 
   @override
@@ -910,9 +1453,11 @@ class _OverlayPainter extends CustomPainter {
     final d = s._d;
     if (d == null) return;
     final page = s._pan & Size(d.width * s._zoom, d.height * s._zoom);
+    canvas.save();
+    if (s._photo != null) {
+      canvas.clipRRect(RRect.fromRectAndRadius(page, const Radius.circular(12)));
+    }
     canvas
-      ..save()
-      ..clipRect(page)
       ..translate(s._pan.dx, s._pan.dy)
       ..scale(s._zoom);
     if (s._selected.isNotEmpty) {
@@ -921,7 +1466,9 @@ class _OverlayPainter extends CustomPainter {
         ..translate(s._selShift.dx, s._selShift.dy)
         ..scale(s._selScale);
       for (final st in d.strokes) {
-        if (s._selected.contains(st.id)) paintStroke(canvas, st);
+        if (s._selected.contains(st.id)) {
+          paintStroke(canvas, st, onSurface: scheme.onSurface);
+        }
       }
       canvas.restore();
     }
@@ -929,8 +1476,9 @@ class _OverlayPainter extends CustomPainter {
       final setting = _setting[s._liveBrush]!;
       paintStroke(
         canvas,
-        Stroke(id: -1, brush: s._liveBrush, color: setting.color, size: setting.size, points: pts),
+        Stroke(id: -1, brush: s._liveBrush, color: s._activeColor(s._liveBrush), size: setting.size, points: pts),
         live: true,
+        onSurface: scheme.onSurface,
       );
     }
     if (s._loop case final loop? when loop.length > 1) {
@@ -954,7 +1502,7 @@ class _OverlayPainter extends CustomPainter {
       _dashed(canvas, box, line);
       canvas
         ..drawCircle(box.bottomRight, 9, Paint()..color = accent)
-        ..drawCircle(box.bottomRight, 4, Paint()..color = const Color(0xFFFFFFFF));
+        ..drawCircle(box.bottomRight, 4, Paint()..color = scheme.surface);
     }
   }
 
@@ -1008,103 +1556,6 @@ class _InkDot extends StatelessWidget {
   }
 }
 
-/// A brush's color and size.
-class _InkPicker extends StatefulWidget {
-  const _InkPicker({required this.brush, required this.inDialog, required this.onChanged});
-  final Brush brush;
-  final bool inDialog;
-  final ValueChanged<({int color, double size})> onChanged;
-
-  @override
-  State<_InkPicker> createState() => _InkPickerState();
-}
-
-class _InkPickerState extends State<_InkPicker> {
-  late var _s = _setting[widget.brush]!;
-
-  void _set(({int color, double size}) s) {
-    tick();
-    setState(() => _s = s);
-    widget.onChanged(s);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final name = switch (widget.brush) {
-      Brush.pen => 'Pen',
-      Brush.marker => 'Marker',
-      Brush.highlighter => 'Highlighter',
-    };
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(24, widget.inDialog ? 24 : 0, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(name, style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
-            Text('Color', style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final c in inks)
-                  _Swatch(
-                    color: Color(c),
-                    selected: c == _s.color,
-                    outline: scheme.outlineVariant,
-                    ring: scheme.primary,
-                    onTap: () => _set((color: c, size: _s.size)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Text('Size', style: theme.textTheme.labelLarge?.copyWith(color: scheme.onSurfaceVariant)),
-            const SizedBox(height: 8),
-            Row(
-              spacing: 8,
-              children: [
-                for (final (i, size) in sizes[widget.brush]!.indexed)
-                  Semantics(
-                    button: true,
-                    selected: size == _s.size,
-                    label: 'Size ${i + 1}',
-                    child: InkResponse(
-                      onTap: () => _set((color: _s.color, size: size)),
-                      radius: 24,
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: size == _s.size ? scheme.secondaryContainer : null,
-                        ),
-                        child: Center(
-                          child: Container(
-                            width: 6.0 + i * 5,
-                            height: 6.0 + i * 5,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(_s.color) == const Color(0xFFFFFFFF) ? scheme.onSurface : Color(_s.color),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _Swatch extends StatelessWidget {
   const _Swatch({
     required this.color,
@@ -1112,53 +1563,68 @@ class _Swatch extends StatelessWidget {
     required this.outline,
     required this.ring,
     required this.onTap,
+    this.adaptive = false,
+    this.size = 36,
   });
   final Color color;
   final bool selected;
+  final bool adaptive;
   final Color outline, ring;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
     selected: selected,
-    label: 'Ink color',
+    label: adaptive ? 'Adaptive ink' : 'Ink color',
     child: InkResponse(
       onTap: onTap,
-      radius: 24,
-      child: Container(
-        width: 40,
-        height: 40,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
-        ),
-        child: Container(
+      radius: size * 0.65,
+      child: SpringValue(
+        target: selected ? 1 : 0,
+        spring: Springs.expressiveFastSpatial,
+        builder: (context, t) => Container(
+          width: size,
+          height: size,
+          padding: EdgeInsets.all(2.5 * t.clamp(0.0, 1.2) + 1.5),
           decoration: BoxDecoration(
-            color: color,
             shape: BoxShape.circle,
-            border: Border.all(color: outline),
+            border: Border.all(color: selected ? ring : Colors.transparent, width: 2),
           ),
-          child: selected
-              ? Icon(
-                  Icons.check,
-                  size: 18,
-                  color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
-                )
-              : null,
+          child: Container(
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(color: outline.withValues(alpha: 0.7)),
+            ),
+            child: selected
+                ? Icon(
+                    Icons.check,
+                    size: size * 0.44,
+                    color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
+                  )
+                : null,
+          ),
         ),
       ),
     ),
   );
 }
 
-/// The overflow menu: the paper, clearing the page, and leaving without
-/// saving.
+/// The overflow menu: the paper, resetting view, clearing the page, and
+/// leaving without saving.
 class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({required this.paper, required this.onPaper, required this.onClear, required this.onDiscard});
+  const _MoreMenu({
+    required this.paper,
+    required this.onPaper,
+    required this.onResetView,
+    required this.onClear,
+    required this.onDiscard,
+  });
   final Paper? paper;
   final ValueChanged<Paper>? onPaper;
+  final VoidCallback? onResetView;
   final VoidCallback? onClear;
   final VoidCallback onDiscard;
 
@@ -1189,6 +1655,8 @@ class _MoreMenu extends StatelessWidget {
                 ),
             ],
           [
+            if (onResetView != null)
+              SegmentedMenuItem(icon: Icons.fit_screen_outlined, label: 'Reset view', onPressed: onResetView),
             if (onClear != null)
               SegmentedMenuItem(icon: Icons.layers_clear_outlined, label: 'Clear page', onPressed: onClear!),
             SegmentedMenuItem(icon: Icons.delete_outline, label: 'Discard changes', onPressed: onDiscard),

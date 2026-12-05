@@ -183,6 +183,7 @@ mixin _NoteActions on ConsumerState<HomePage> {
             [
               item(allPinned ? Icons.push_pin : Icons.push_pin_outlined, allPinned ? 'Unpin' : 'Pin', pin),
               SubmenuButton(
+                menuStyle: segmentedMenuStyle,
                 leadingIcon: Icon(current == null ? Icons.add_alarm_outlined : Icons.alarm),
                 menuChildren: reminderMenuItems(context, current: current, onSet: remind, onClear: () => remind(null)),
                 child: const Text('Remind me'),

@@ -69,6 +69,8 @@ final class ThemeSpec {
       surface: bg,
       onSurface: fg,
       onSurfaceVariant: step(0.66),
+      surfaceBright: brightness == Brightness.dark ? step(0.24) : bg,
+      surfaceDim: brightness == Brightness.dark ? bg : step(0.13),
       // Material's dark ladder climbs about 4, 6, 11 and 16 tones above the
       // page; the desktop's own surface and container sit on its first two
       // steps (sheets and menus), so those read on a black page as they do

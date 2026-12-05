@@ -180,7 +180,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // pictures lead the card
-          if (images.isNotEmpty) _CardImages(images: images),
+          if (images.isNotEmpty) _CardImages(images: images, ink: ink),
           if (videos.isNotEmpty) InlineVideo(videos.first, place: 'card'),
           // content: title, then the text or the open items
           if (hasText)
@@ -196,7 +196,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                         Expanded(
                           child: Text(
                             note.label.isEmpty ? 'Empty note' : note.label,
-                            style: text.titleMedium?.copyWith(color: ink),
+                            style: text.titleMediumEmphasized?.copyWith(color: ink),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -602,8 +602,9 @@ class _Mark extends StatelessWidget {
 /// A card's images: one at its own shape (up to 240dp tall), or up to three
 /// squares in a row, the last counting any more.
 class _CardImages extends StatelessWidget {
-  const _CardImages({required this.images});
+  const _CardImages({required this.images, required this.ink});
   final List<Attachment> images;
+  final Color ink;
 
   @override
   Widget build(BuildContext context) {
@@ -613,7 +614,7 @@ class _CardImages extends StatelessWidget {
         constraints: const BoxConstraints(maxHeight: 240),
         child: Stack(
           children: [
-            AttachmentImage(a, thumb: '1080x0', width: double.infinity, placeholderHeight: 140),
+            AttachmentImage(a, thumb: '1080x0', width: double.infinity, placeholderHeight: 140, ink: ink),
             Positioned(right: 8, bottom: 8, child: UploadMark(a, size: 16, onImage: true)),
           ],
         ),
@@ -631,7 +632,7 @@ class _CardImages extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  AttachmentImage(a, thumb: '320x320'),
+                  AttachmentImage(a, thumb: '320x320', ink: ink),
                   if (i == shown.length - 1 && extra > 0)
                     ColoredBox(
                       color: const Color(0x80000000),

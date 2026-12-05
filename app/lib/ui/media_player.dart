@@ -11,15 +11,6 @@ import '../state/providers.dart';
 import 'attachments.dart';
 import 'expressive.dart';
 
-/// Material 3 Expressive icon button sizes (Compose's IconButton tokens:
-/// medium 56dp with a 24dp icon, large 96dp with a 32dp icon).
-ButtonStyle iconButtonSize(double container, double icon) => IconButton.styleFrom(
-  fixedSize: Size.square(container),
-  minimumSize: Size.square(container),
-  iconSize: icon,
-  padding: EdgeInsets.zero,
-);
-
 /// How far the player is through what it plays, 0 to 1, as it changes.
 class _Progress extends StatelessWidget {
   const _Progress({super.key, required this.player, required this.builder});
@@ -54,8 +45,10 @@ class CardAudio extends ConsumerWidget {
         children: [
           IconButton.filledTonal(
             tooltip: playing ? 'Pause' : 'Play ${a.name}',
+            isSelected: playing,
             onPressed: () => togglePlayback(ref, a),
-            icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+            icon: const Icon(Icons.play_arrow_rounded),
+            selectedIcon: const Icon(Icons.pause_rounded),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -283,7 +276,9 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
             child: Center(
               child: IconButton.filled(
                 tooltip: 'Play ${a.name}',
-                style: height < 104 ? iconButtonSize(40, 24) : iconButtonSize(56, 24),
+                style: IconButton.styleFrom(
+                  sizeVariant: height < 104 ? ButtonSizeVariant.small : ButtonSizeVariant.medium,
+                ),
                 onPressed: _start,
                 icon: const Icon(Icons.play_arrow_rounded),
               ),
@@ -338,7 +333,7 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
                       key: const ValueKey('paused'),
                       child: IconButton.filled(
                         tooltip: 'Play',
-                        style: iconButtonSize(56, 24),
+                        style: IconButton.styleFrom(sizeVariant: ButtonSizeVariant.medium),
                         onPressed: () => togglePlayback(ref, a),
                         icon: const Icon(Icons.play_arrow_rounded),
                       ),
@@ -530,7 +525,7 @@ class _VideoViewState extends ConsumerState<VideoView> {
                                 IconButton(
                                   tooltip: 'Back 10 seconds',
                                   color: Colors.white,
-                                  style: iconButtonSize(56, 32),
+                                  style: IconButton.styleFrom(sizeVariant: ButtonSizeVariant.medium),
                                   onPressed: mine ? () => _skip(-10) : null,
                                   icon: const Icon(Icons.replay_10_rounded),
                                 ),
@@ -548,7 +543,12 @@ class _VideoViewState extends ConsumerState<VideoView> {
                                           : IconButton.filled(
                                               key: const ValueKey('button'),
                                               tooltip: playing ? 'Pause' : 'Play',
-                                              style: iconButtonSize(96, 32),
+                                              style: IconButton.styleFrom(
+                                                sizeVariant: ButtonSizeVariant.large,
+                                                shapeVariant: playing
+                                                    ? ButtonShapeVariant.square
+                                                    : ButtonShapeVariant.round,
+                                              ),
                                               onPressed: () => togglePlayback(ref, a),
                                               icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
                                             ),
@@ -558,7 +558,7 @@ class _VideoViewState extends ConsumerState<VideoView> {
                                 IconButton(
                                   tooltip: 'Forward 10 seconds',
                                   color: Colors.white,
-                                  style: iconButtonSize(56, 32),
+                                  style: IconButton.styleFrom(sizeVariant: ButtonSizeVariant.medium),
                                   onPressed: mine ? () => _skip(10) : null,
                                   icon: const Icon(Icons.forward_10_rounded),
                                 ),

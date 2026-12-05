@@ -7,9 +7,11 @@ import 'package:material_ui/material_ui.dart';
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 /// Room to keep clear above the bottom edge, for a FAB the snackbar must not
-/// cover (Material sets snackbars above FABs). The page that shows the FAB
-/// sets it; the host's own scaffold has none to measure.
+/// cover (Material sets snackbars above FABs). The board sets [snackbarClearance];
+/// a full-screen note overrides it with [noteSnackbarClearance] for its docked
+/// toolbar while it is open.
 double snackbarClearance = 0;
+double? noteSnackbarClearance;
 
 /// Wraps the app's navigator (MaterialApp.builder) in one ScaffoldMessenger
 /// and a transparent Scaffold. Every page's Scaffold then sits inside that
@@ -48,7 +50,7 @@ void _show(String message, {VoidCallback? undo}) {
       content: Text(message),
       behavior: SnackBarBehavior.floating,
       width: wide ? 600 : null,
-      margin: wide ? null : EdgeInsets.fromLTRB(12, 0, 12, 12 + snackbarClearance),
+      margin: wide ? null : EdgeInsets.fromLTRB(12, 0, 12, 12 + (noteSnackbarClearance ?? snackbarClearance)),
       duration: const Duration(seconds: 6),
       persist: undo == null ? null : false,
       action: undo == null ? null : SnackBarAction(label: 'Undo', onPressed: undo),

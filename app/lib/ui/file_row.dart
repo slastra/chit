@@ -171,7 +171,9 @@ class _AudioButton extends ConsumerWidget {
           final on = mine && (playing.data ?? false);
           return IconButton.filledTonal(
             tooltip: on ? 'Pause' : 'Play ${attachment.name}',
-            icon: Icon(on ? Icons.pause_rounded : Icons.play_arrow_rounded),
+            isSelected: on,
+            icon: const Icon(Icons.play_arrow_rounded),
+            selectedIcon: const Icon(Icons.pause_rounded),
             onPressed: () {
               final media = ref.read(mediaProvider);
               if (media != null) unawaited(deck.toggle(attachment, media));

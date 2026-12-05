@@ -16,6 +16,8 @@ import '../data/replica.dart';
 import '../drawing/drawing_file.dart';
 import '../drawing/editor.dart';
 import '../state/providers.dart';
+import 'app.dart' show themeSpecProvider;
+import 'note_colors.dart';
 
 /// Whether [me] may change [noteId]'s files: its owner or an editor, and
 /// not while it is in the trash.
@@ -32,7 +34,10 @@ Future<void> editDrawing(BuildContext context, Attachment a) async {
   final c = ProviderScope.containerOf(context);
   final media = c.read(mediaProvider);
   if (media == null) return;
-  final saved = await openDrawing(context, source: () => _original(media, a));
+  final rootTheme = Theme.of(Navigator.of(context, rootNavigator: true).context);
+  final noteColor = c.read(libraryProvider).value?.note(a.note)?.color ?? '';
+  final editorTheme = noteTheme(noteColor, rootTheme.brightness, c.read(themeSpecProvider).value);
+  final saved = await openDrawing(context, source: () => _original(media, a), theme: editorTheme);
   // the page that asked may be gone by now (a viewer whose drawing this
   // replaces): what follows needs only the container
   if (saved == null) return;

@@ -5,6 +5,7 @@ import 'package:chit/data/media.dart';
 import 'package:chit/drawing/drawing_file.dart';
 import 'package:chit/drawing/editor.dart';
 import 'package:chit/drawing/model.dart';
+import 'package:chit/drawing/preview.dart';
 import 'package:chit/drawing/render.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -90,6 +91,7 @@ void main() {
 
     test('undo and redo across every kind of change', () {
       final d = Drawing(height: 1000);
+      expect(d.paper, Paper.dots);
       final h = History();
       final a = line(1, Offset.zero, const Offset(10, 10)), b = line(2, Offset.zero, const Offset(20, 20));
       h.record(d, Added([a]));
@@ -97,11 +99,11 @@ void main() {
       h.record(d, Removed([a], d));
       expect(d.strokes.map((s) => s.id), [2]);
       h.record(d, Replaced([b], [b.copy(shift: const Offset(5, 5))]));
-      h.record(d, const PaperChanged(Paper.plain, Paper.dots));
-      expect(d.paper, Paper.dots);
+      h.record(d, const PaperChanged(Paper.dots, Paper.grid));
+      expect(d.paper, Paper.grid);
 
       expect(h.undo(d), isTrue); // paper
-      expect(d.paper, Paper.plain);
+      expect(d.paper, Paper.dots);
       expect(h.undo(d), isTrue); // move
       expect(d.strokes.single.points.last.x, 20);
       expect(h.undo(d), isTrue); // erase: back in its old place, under b
@@ -158,6 +160,18 @@ void main() {
       expect([frame.image.width, frame.image.height], [2000, 1000]);
       frame.image.dispose();
       expect(unpackDrawing(png).drawing?.strokes, hasLength(1));
+    });
+
+    test('decodePicture preserves small images and scales down oversized ones', () async {
+      final small = await plainPng(120, 80);
+      final decodedSmall = await decodePicture(small, maxSide: 200);
+      expect([decodedSmall.width, decodedSmall.height], [120, 80]);
+      decodedSmall.dispose();
+
+      final large = await plainPng(400, 200);
+      final decodedLarge = await decodePicture(large, maxSide: 100);
+      expect([decodedLarge.width, decodedLarge.height], [100, 50]);
+      decodedLarge.dispose();
     });
   });
 
@@ -284,6 +298,88 @@ void main() {
       expect(d.isEmpty, isTrue);
       expect(d.height, closeTo(500, 0.01), reason: "the photo's shape");
       expect(find.text('Mark up'), findsOneWidget);
+    });
+
+    testWidgets('widescreen desktop fills edge-to-edge with dot grid and adapts ink to dark surface', (tester) async {
+      final results = <NewFile?>[];
+      tester.view.physicalSize = const Size(1920, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final darkTheme = ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF4F7CAC), brightness: Brightness.dark),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: darkTheme,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async => results.add(await openDrawing(context)),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+
+      final st = editor(tester);
+      final d = st.drawing!;
+      expect(d.paper, Paper.dots);
+      // 1920x800 viewport -> height matches exact 800/1920 aspect ratio and fills edge-to-edge
+      expect(d.height, closeTo(800 * pageWidth / 1920, 0.01));
+      expect(st.toScreen(Offset.zero), Offset.zero);
+      expect(st.toScreen(Offset(d.width, d.height)).dx, closeTo(1920, 0.01));
+      expect(st.toScreen(Offset(d.width, d.height)).dy, closeTo(800, 0.01));
+
+      // Draw a stroke in dark mode and verify it stores semantic autoInk (0)
+      // so it adapts automatically across light, dark, and colored surfaces.
+      await tester.timedDrag(find.byKey(pageKey), const Offset(200, 100), const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(d.strokes, hasLength(1));
+      expect(d.strokes.single.color, autoInk);
+      expect(resolveInk(d.strokes.single.color, darkTheme.colorScheme.onSurface), darkTheme.colorScheme.onSurface);
+
+      // Tapping the color/size button toggles the inline floating brush tray
+      await tester.tap(find.byTooltip('Color and size'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Hide brush options'), findsOneWidget);
+
+      await done(tester);
+      final saved = unpackDrawing(results.single!.bytes!);
+      expect(saved.drawing!.paper, Paper.dots);
+      expect(saved.drawing!.strokes.single.color, autoInk);
+    });
+
+    testWidgets('DrawingCanvas sizes to aspect ratio and caps at card maxHeight', (tester) async {
+      final wide = Drawing(height: 500)..strokes.add(line(1, const Offset(50, 50), const Offset(900, 400)));
+      final tall = Drawing(height: 2000)..strokes.add(line(1, const Offset(50, 50), const Offset(500, 1800)));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 300, maxHeight: 240),
+                  child: DrawingCanvas(key: const ValueKey('wide'), drawing: wide, ink: Colors.white),
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 300, maxHeight: 240),
+                  child: DrawingCanvas(key: const ValueKey('tall'), drawing: tall, ink: Colors.black),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byKey(const ValueKey('wide'))), const Size(300, 150));
+      expect(tester.getSize(find.byKey(const ValueKey('tall'))), const Size(300, 240));
     });
   });
 }

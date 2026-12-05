@@ -54,6 +54,10 @@ void main() {
     expect(newKindNamed('drawing'), NewKind.drawing);
     expect(newKindNamed('memo'), NewKind.memo);
     expect(newKindNamed('list'), NewKind.list);
+    expect(newKindNamed('media'), NewKind.media);
+    expect(newKindNamed('image'), NewKind.media);
+    expect(newKindNamed('video'), NewKind.media);
     expect(newKindNamed('nope'), isNull);
+    expect(NewKind.values.length, inInclusiveRange(2, 6));
   });
 }

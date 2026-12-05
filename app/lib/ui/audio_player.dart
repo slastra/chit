@@ -9,8 +9,8 @@ import '../data/replica.dart';
 import '../state/providers.dart';
 import 'attachments.dart';
 import 'note_routes.dart';
-import 'media_player.dart';
 import 'expressive.dart';
+import 'theme.dart';
 
 /// The mini player's height, without its margin.
 const _miniHeight = 64.0;
@@ -132,8 +132,10 @@ class _MiniPlayer extends ConsumerWidget {
                     attachment: audio,
                     builder: (context, deck, mine, playing) => IconButton.filledTonal(
                       tooltip: playing ? 'Pause' : 'Play',
+                      isSelected: playing,
                       onPressed: () => togglePlayback(ref, audio),
-                      icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      selectedIcon: const Icon(Icons.pause_rounded),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -255,7 +257,7 @@ class AudioPlayerView extends ConsumerWidget {
                         textAlign: TextAlign.center,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleLarge,
+                        style: theme.textTheme.titleLargeEmphasized,
                       ),
                       if (note != null && note.label.isNotEmpty)
                         // the note it belongs to, one tap away
@@ -275,19 +277,22 @@ class AudioPlayerView extends ConsumerWidget {
                         children: [
                           IconButton(
                             tooltip: 'Back 10 seconds',
-                            style: iconButtonSize(56, 32),
+                            style: IconButton.styleFrom(sizeVariant: ButtonSizeVariant.medium),
                             onPressed: mine ? () => deck.skip(-10) : null,
                             icon: const Icon(Icons.replay_10_rounded),
                           ),
                           IconButton.filled(
                             tooltip: playing ? 'Pause' : 'Play',
-                            style: iconButtonSize(96, 32),
+                            style: IconButton.styleFrom(
+                              sizeVariant: ButtonSizeVariant.large,
+                              shapeVariant: playing ? ButtonShapeVariant.square : ButtonShapeVariant.round,
+                            ),
                             onPressed: () => togglePlayback(ref, audio),
                             icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
                           ),
                           IconButton(
                             tooltip: 'Forward 10 seconds',
-                            style: iconButtonSize(56, 32),
+                            style: IconButton.styleFrom(sizeVariant: ButtonSizeVariant.medium),
                             onPressed: mine ? () => deck.skip(10) : null,
                             icon: const Icon(Icons.forward_10_rounded),
                           ),

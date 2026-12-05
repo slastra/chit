@@ -10,6 +10,7 @@ import 'auth_layout.dart';
 import 'expressive.dart';
 import 'feedback.dart';
 import 'layout.dart';
+import 'theme.dart';
 
 /// The invites this account has out, fetched when something shows them
 /// (they are not in the sync log). Refreshed after inviting or cancelling.
@@ -108,7 +109,7 @@ class _InviteFormState extends ConsumerState<_InviteForm> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(title, style: theme.textTheme.headlineSmall),
+          Text(title, style: theme.textTheme.headlineSmallEmphasized),
           const SizedBox(height: 8),
           Text(body, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
           const SizedBox(height: 24),

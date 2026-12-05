@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/reminders.dart';
 import 'expressive.dart';
 import 'layout.dart';
+import 'theme.dart';
 
 /// Asks for a reminder date and time with Material's pickers. Null when
 /// cancelled.
@@ -50,21 +51,34 @@ List<({String label, String detail, IconData icon, FutureOr<void> Function(Build
   if (current != null) (label: 'Remove reminder', detail: '', icon: Icons.alarm_off, run: (_) => onClear()),
 ];
 
-/// The reminder choices as menu items (a menu button's, a context menu's).
+/// The reminder choices as a segmented menu (a menu button's, a context menu's).
 List<Widget> reminderMenuItems(
   BuildContext context, {
   required DateTime? current,
   required ValueChanged<DateTime> onSet,
   required VoidCallback onClear,
-}) => [
-  for (final c in _choices(current: current, onSet: onSet, onClear: onClear))
-    MenuItemButton(
-      leadingIcon: Icon(c.icon),
-      trailingIcon: c.detail.isEmpty ? null : Text(c.detail),
-      onPressed: () => c.run(context),
-      child: Text(c.label),
+}) {
+  final choices = _choices(current: current, onSet: onSet, onClear: onClear);
+  final main = current == null ? choices : choices.sublist(0, choices.length - 1);
+  final remove = current == null ? null : choices.last;
+  return [
+    SegmentedMenu(
+      groups: [
+        [
+          for (final c in main)
+            SegmentedMenuItem(
+              icon: c.icon,
+              label: c.label,
+              trailing: c.detail.isEmpty ? null : Text(c.detail),
+              onPressed: () => c.run(context),
+            ),
+        ],
+        if (remove != null)
+          [SegmentedMenuItem(icon: remove.icon, label: remove.label, onPressed: () => remove.run(context))],
+      ],
     ),
-];
+  ];
+}
 
 /// The note's reminder button: a menu beside it on expanded windows, a
 /// bottom sheet on compact ones. Filled while a reminder is set.
@@ -78,24 +92,16 @@ class ReminderButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final tooltip = current == null ? 'Remind me' : 'Reminder: ${reminderLabel(current!)}';
     final icon = Icon(current == null ? Icons.add_alarm_outlined : Icons.alarm);
-    final choices = _choices(current: current, onSet: onSet, onClear: onClear);
     if (isExpanded(context)) {
       return MenuAnchor(
+        style: segmentedMenuStyle,
         builder: (context, menu, _) => IconButton(
           tooltip: tooltip,
           isSelected: current != null,
           icon: icon,
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         ),
-        menuChildren: [
-          for (final c in choices)
-            MenuItemButton(
-              leadingIcon: Icon(c.icon),
-              trailingIcon: c.detail.isEmpty ? null : Text(c.detail),
-              onPressed: () => c.run(context),
-              child: Text(c.label),
-            ),
-        ],
+        menuChildren: reminderMenuItems(context, current: current, onSet: onSet, onClear: onClear),
       );
     }
     return IconButton(
@@ -123,7 +129,7 @@ Future<void> showReminderSheet(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-          child: Text('Remind me', style: Theme.of(sheet).textTheme.headlineSmall),
+          child: Text('Remind me', style: Theme.of(sheet).textTheme.headlineSmallEmphasized),
         ),
         SegmentedList(
           children: [

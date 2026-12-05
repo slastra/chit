@@ -12,9 +12,15 @@ import 'package:perfect_freehand/perfect_freehand.dart';
 import 'drawing_file.dart';
 import 'model.dart';
 
-/// The paper itself: white whatever the theme, as paper is.
-const paperColor = Color(0xFFFFFFFF);
-const _ruleColor = Color(0xFFD6D8DE);
+const _defaultSurface = Color(0xFFFFFFFF);
+const _defaultInk = Color(0xFF1F1F1F);
+
+/// Resolves a stroke's [color] against the active surface's [onSurface] ink.
+Color resolveInk(int color, Color onSurface) => color == autoInk ? onSurface : Color(color);
+
+/// Rule/dot color derived from the surface's ink tone: subtle enough to stay
+/// behind strokes on light, dark, dynamic, AMOLED, and colored note surfaces.
+Color paperRuleColor(Color ink) => ink.withValues(alpha: 0.22);
 
 /// The paper's rule spacing, in page units.
 const ruleGap = 40.0;
@@ -81,56 +87,93 @@ Path _pathOf(List<Offset> pts) {
   return path..close();
 }
 
-Paint inkOf(Stroke s) {
-  final c = Color(s.color);
+Paint inkOf(Stroke s, {Color onSurface = _defaultInk}) {
+  final c = resolveInk(s.color, onSurface);
   return Paint()
     ..isAntiAlias = true
     ..style = PaintingStyle.fill
     ..color = s.brush == Brush.highlighter ? c.withValues(alpha: highlighterAlpha) : c;
 }
 
-void paintStroke(Canvas canvas, Stroke s, {bool live = false}) => canvas.drawPath(outlineOf(s, live: live), inkOf(s));
+void paintStroke(Canvas canvas, Stroke s, {bool live = false, Color onSurface = _defaultInk}) =>
+    canvas.drawPath(outlineOf(s, live: live), inkOf(s, onSurface: onSurface));
 
-/// The page: paper (or the photo underneath) across [d]'s width and
-/// height, then its rules.
-void paintPaper(Canvas canvas, Drawing d, {ui.Image? photo, double lineWidth = 1.5}) {
-  final page = Offset.zero & Size(d.width, d.height);
-  canvas.drawRect(page, Paint()..color = paperColor);
-  if (photo != null) {
-    paintImage(canvas: canvas, rect: page, image: photo, fit: BoxFit.cover, filterQuality: FilterQuality.medium);
-    return;
-  }
+/// Paints [paper]'s rules (dots, lines, or grid) aligned to [ruleGap] across
+/// [area] in page coordinates. Used for bounded export, live previews, and
+/// edge-to-edge viewport tiling in the editor.
+void paintPaperRules(
+  Canvas canvas,
+  Rect area,
+  Paper paper, {
+  required Color ruleColor,
+  double lineWidth = 1.5,
+  double? dotRadius,
+}) {
+  if (paper == Paper.plain || area.isEmpty) return;
   final rule = Paint()
-    ..color = _ruleColor
-    ..strokeWidth = lineWidth;
-  switch (d.paper) {
+    ..color = ruleColor
+    ..strokeWidth = lineWidth
+    ..isAntiAlias = true;
+  final firstX = (area.left / ruleGap).ceil() * ruleGap;
+  final firstY = (area.top / ruleGap).ceil() * ruleGap;
+  switch (paper) {
     case Paper.plain:
       break;
     case Paper.dots:
-      final dot = Paint()..color = _ruleColor;
-      for (var y = ruleGap; y < d.height; y += ruleGap) {
-        for (var x = ruleGap; x < d.width; x += ruleGap) {
-          canvas.drawCircle(Offset(x, y), lineWidth * 1.4, dot);
+      final r = dotRadius ?? lineWidth * 1.4;
+      final dot = Paint()
+        ..color = ruleColor
+        ..isAntiAlias = true;
+      for (var y = firstY; y < area.bottom; y += ruleGap) {
+        for (var x = firstX; x < area.right; x += ruleGap) {
+          canvas.drawCircle(Offset(x, y), r, dot);
         }
       }
     case Paper.lines:
-      for (var y = ruleGap * 2; y < d.height; y += ruleGap) {
-        canvas.drawLine(Offset(0, y), Offset(d.width, y), rule);
+      final startY = math.max(ruleGap * 2, firstY);
+      for (var y = startY; y < area.bottom; y += ruleGap) {
+        canvas.drawLine(Offset(area.left, y), Offset(area.right, y), rule);
       }
     case Paper.grid:
-      for (var y = ruleGap; y < d.height; y += ruleGap) {
-        canvas.drawLine(Offset(0, y), Offset(d.width, y), rule);
+      for (var y = firstY; y < area.bottom; y += ruleGap) {
+        canvas.drawLine(Offset(area.left, y), Offset(area.right, y), rule);
       }
-      for (var x = ruleGap; x < d.width; x += ruleGap) {
-        canvas.drawLine(Offset(x, 0), Offset(x, d.height), rule);
+      for (var x = firstX; x < area.right; x += ruleGap) {
+        canvas.drawLine(Offset(x, area.top), Offset(x, area.bottom), rule);
       }
   }
 }
 
+/// The page: surface (or the photo underneath) across [d]'s width and
+/// height, then its rules. Pass a null [background] to paint rules onto an
+/// already-colored surface without covering it.
+void paintPaper(
+  Canvas canvas,
+  Drawing d, {
+  ui.Image? photo,
+  Color? background = _defaultSurface,
+  Color? ruleColor,
+  Color onSurface = _defaultInk,
+  double lineWidth = 1.5,
+}) {
+  final page = Offset.zero & Size(d.width, d.height);
+  if (background != null) canvas.drawRect(page, Paint()..color = background);
+  if (photo != null) {
+    paintImage(canvas: canvas, rect: page, image: photo, fit: BoxFit.cover, filterQuality: FilterQuality.medium);
+    return;
+  }
+  paintPaperRules(canvas, page, d.paper, ruleColor: ruleColor ?? paperRuleColor(onSurface), lineWidth: lineWidth);
+}
+
 /// Every stroke but [skip], in order.
-void paintStrokes(Canvas canvas, Iterable<Stroke> strokes, {Set<int> skip = const {}}) {
+void paintStrokes(
+  Canvas canvas,
+  Iterable<Stroke> strokes, {
+  Set<int> skip = const {},
+  Color onSurface = _defaultInk,
+}) {
   for (final s in strokes) {
-    if (!skip.contains(s.id)) paintStroke(canvas, s);
+    if (!skip.contains(s.id)) paintStroke(canvas, s, onSurface: onSurface);
   }
 }
 
@@ -140,13 +183,20 @@ double exportScale(Drawing d) => math.min(2.0, 4096 / math.max(d.width, d.height
 
 /// [d] as a PNG with its strokes (and [photoBytes], the photo under them)
 /// inside, ready to attach.
-Future<Uint8List> exportDrawing(Drawing d, {ui.Image? photo, Uint8List? photoBytes}) async {
+Future<Uint8List> exportDrawing(
+  Drawing d, {
+  ui.Image? photo,
+  Uint8List? photoBytes,
+  Color background = _defaultSurface,
+  Color onSurface = _defaultInk,
+  Color? ruleColor,
+}) async {
   final scale = exportScale(d);
   final w = (d.width * scale).round(), h = (d.height * scale).round();
   final rec = ui.PictureRecorder();
   final canvas = Canvas(rec)..scale(scale);
-  paintPaper(canvas, d, photo: photo);
-  paintStrokes(canvas, d.strokes);
+  paintPaper(canvas, d, photo: photo, background: background, ruleColor: ruleColor, onSurface: onSurface);
+  paintStrokes(canvas, d.strokes, onSurface: onSurface);
   final image = await rec.endRecording().toImage(w, h);
   try {
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -158,19 +208,28 @@ Future<Uint8List> exportDrawing(Drawing d, {ui.Image? photo, Uint8List? photoByt
 }
 
 /// [bytes] decoded as a picture, no larger than [maxSide] on its long side
-/// (a phone photo is far bigger than a page needs).
+/// (a phone photo is far bigger than a page needs). Uses
+/// [ui.instantiateImageCodecWithSize] rather than `ImageDescriptor.width`
+/// because the web engine does not support reading dimensions from an
+/// encoded `ImageDescriptor`.
 Future<ui.Image> decodePicture(Uint8List bytes, {int maxSide = 2048}) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-  final desc = await ui.ImageDescriptor.encoded(buffer);
-  final long = math.max(desc.width, desc.height);
-  final shrink = long > maxSide ? maxSide / long : 1.0;
-  final codec = await desc.instantiateCodec(
-    targetWidth: (desc.width * shrink).round(),
-    targetHeight: (desc.height * shrink).round(),
+  final codec = await ui.instantiateImageCodecWithSize(
+    buffer,
+    getTargetSize: (w, h) {
+      final long = math.max(w, h);
+      if (long <= maxSide) return const ui.TargetImageSize();
+      final shrink = maxSide / long;
+      return ui.TargetImageSize(
+        width: math.max(1, (w * shrink).round()),
+        height: math.max(1, (h * shrink).round()),
+      );
+    },
   );
-  final frame = await codec.getNextFrame();
-  codec.dispose();
-  desc.dispose();
-  buffer.dispose();
-  return frame.image;
+  try {
+    final frame = await codec.getNextFrame();
+    return frame.image;
+  } finally {
+    codec.dispose();
+  }
 }
