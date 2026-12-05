@@ -94,6 +94,32 @@ func probeVideo(ctx context.Context, path string) (videoInfo, error) {
 	return info, nil
 }
 
+// hasPicture reports whether the file at path has a moving picture: a
+// video stream that isn't cover art. When ffprobe can't say, it answers
+// true, and the file is read as the video it claims to be.
+func hasPicture(ctx context.Context, path string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ffprobePath(), "-v", "error",
+		"-select_streams", "v", "-show_entries", "stream_disposition=attached_pic",
+		"-of", "csv=p=0", path).Output()
+	if err != nil {
+		return true
+	}
+	return pictureIn(string(out))
+}
+
+// pictureIn reads hasPicture's ffprobe output: one line per video stream,
+// "1" when it is cover art.
+func pictureIn(out string) bool {
+	for _, line := range strings.Fields(out) {
+		if strings.TrimSpace(line) == "0" {
+			return true
+		}
+	}
+	return false
+}
+
 // parseProbe reads ffprobe's JSON. A quarter turn (a phone held upright)
 // swaps the stored width and height.
 func parseProbe(out []byte) (videoInfo, error) {

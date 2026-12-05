@@ -7,8 +7,13 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -387,5 +392,80 @@ func TestSlice2ReviewFixesLongTextOffOverrideAndBackfillTermination(t *testing.T
 	rec, _ = e.app.FindRecordById(protocol.Notes, noteID)
 	if rec.GetString("sensitive") != protocol.SensitiveAI {
 		t.Fatalf("Tier A secret under off should re-lock as ai, got %q", rec.GetString("sensitive"))
+	}
+}
+
+// A "video" with no picture (an .m4a, which is stored as video/mp4) is read
+// as audio, and an empty file is stamped as read without asking anyone:
+// production had both fail, the first refused for having 0 frames.
+func TestMediaWithoutAPictureOrAnyBytes(t *testing.T) {
+	if !hasFFmpeg() {
+		t.Skip("needs ffmpeg")
+	}
+	e := newEnv(t)
+	var bodies []string
+	orSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": `{"contains_sensitive_data":false,"ocr":"","caption":"a tone","transcript":"remember the milk"}`}}},
+		})
+	}))
+	defer orSrv.Close()
+	ledger := enrich.NewLedger(e.app.DB(), enrich.DefaultBudgetConfig())
+	ai := enrich.NewOpenRouter(enrich.OpenRouterConfig{APIKey: "k", BaseURL: orSrv.URL, Client: orSrv.Client()}, ledger)
+	rt := &enrichRuntime{app: e.app, ai: ai, ledger: ledger}
+	owner := e.user("shaun")
+	shaun := e.device(owner, "desk")
+	noteID := shaun.newNote("Voice memo", "")
+
+	m4a := filepath.Join(t.TempDir(), "memo.m4a")
+	if out, err := exec.Command(ffmpegPath(), "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac", m4a).CombinedOutput(); err != nil {
+		t.Fatalf("ffmpeg: %v %s", err, out)
+	}
+	audio, _ := os.ReadFile(m4a)
+	for name, data := range map[string][]byte{"memo.mp4": audio, "empty.mp4": {0}} {
+		attID := newID()
+		f, err := filesystem.NewFileFromBytes(data, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := attach(e.app, owner, shaun.id, noteID, attID, f); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		// whatever type the upload got, the job must cope with a video's
+		e.app.DB().NewQuery("UPDATE attachments SET type = 'video/mp4' WHERE id = {:id}").Bind(map[string]any{"id": attID}).Execute()
+		if name == "empty.mp4" {
+			// PocketBase won't take an empty file; empty the stored one
+			rec, err := e.app.FindRecordById(protocol.Attachments, attID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(filepath.Join(e.app.DataDir(), "storage", rec.BaseFilesPath(), rec.GetString("file")), 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := len(bodies)
+		if err := rt.handleMedia(context.Background(), &enrich.Job{Kind: enrich.KindMedia, TargetID: attID}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var v int
+		e.app.DB().NewQuery("SELECT enriched_v FROM attachments WHERE id = {:id}").Bind(map[string]any{"id": attID}).Row(&v)
+		if v < enrichVersion {
+			t.Fatalf("%s: not stamped as read (enriched_v %d)", name, v)
+		}
+		switch name {
+		case "memo.mp4":
+			if len(bodies) != before+1 || !strings.Contains(bodies[before], `"input_audio"`) || strings.Contains(bodies[before], `"video_url"`) {
+				t.Fatalf("the memo should go as audio: %.300s", strings.Join(bodies[before:], ""))
+			}
+		case "empty.mp4":
+			if len(bodies) != before {
+				t.Fatal("an empty file was sent to the model")
+			}
+		}
+	}
+	if got := shaun.found("milk"); len(got) != 1 {
+		t.Fatalf("the memo's transcript isn't searchable: %v", got)
 	}
 }

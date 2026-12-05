@@ -359,6 +359,16 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 		return nil
 	}
 
+	// An empty file has nothing to read: it is stamped as read, with
+	// nothing found, rather than failed (and retried every day). A "video"
+	// with no picture in it (an .m4a uploaded as video/mp4, say) is read as
+	// the audio it is; sent as a video, it is refused for having 0 frames.
+	if st, err := os.Stat(tmp); err == nil && st.Size() == 0 {
+		ctype = ""
+	} else if strings.HasPrefix(ctype, "video/") && hasFFmpeg() && !hasPicture(ctx, tmp) {
+		ctype = "audio/mp4"
+	}
+
 	var ext enrich.MediaExtraction
 	switch {
 	case strings.HasPrefix(ctype, "image/"):
