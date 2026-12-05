@@ -149,6 +149,12 @@ func (s *Searcher) queryVector(ctx context.Context, query string) ([]float32, er
 // The visible set goes inside the nearest-neighbor query. vec0 ranks the
 // whole table and returns its k nearest; filtering those afterwards would
 // leave someone who holds a small share of the notes with nothing.
+//
+// And it is narrowed to the notes that have a vector (vec_hash is set in
+// the same transaction as the vector, and cleared with it). sqlite-vec
+// 0.1.9 answers no rows at all when the IN list names a key the table
+// doesn't hold, and some visible note always lacks a vector: a sensitive
+// one, an empty one, one not embedded yet.
 func semantic(app core.App, visible string, params dbx.Params, vec []float32) ([]protocol.SearchResult, error) {
 	p := dbx.Params{"q": blob(vec), "k": nearest, "max": MaxDistance}
 	for k, v := range params {
@@ -163,7 +169,9 @@ func semantic(app core.App, visible string, params dbx.Params, vec []float32) ([
 		SELECT v.note_id, v.distance, n.trashed
 		FROM (
 			SELECT note_id, distance FROM notes_vec
-			WHERE embedding MATCH {:q} AND k = {:k} AND note_id IN (` + visible + `)
+			WHERE embedding MATCH {:q} AND k = {:k} AND note_id IN (
+				SELECT note FROM chit_search_docs WHERE vec_hash != '' AND note IN (` + visible + `)
+			)
 		) v
 		JOIN notes n ON n.id = v.note_id
 		WHERE n.deleted = false AND v.distance <= {:max}

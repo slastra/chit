@@ -369,6 +369,27 @@ func TestSearchByMeaning(t *testing.T) {
 	}
 }
 
+// Not every note has a vector: a sensitive one never does, and a new one
+// doesn't yet. The ones that do must still be found. (sqlite-vec answers
+// nothing when asked to pick among keys it doesn't hold.)
+func TestSearchByMeaningWhenSomeNotesHaveNoVector(t *testing.T) {
+	e := newEnv(t)
+	model := &concepts{}
+	e.broker().SetEmbedders(model, model)
+	shaun := e.device(e.user("shaun"), "desk")
+	vet := shaun.newNote("Happy Paws", "$185 for the checkup")
+	locked := shaun.newNote("Router", "password: K9!mPx2qL")
+	shaun.mustApply(op(protocol.Notes, locked, "sensitive", protocol.SensitiveUser, shaun.clock.Now()))
+	e.embedAll()
+	shaun.newNote("Just written", "not embedded yet")
+	if e.vectors() != 1 {
+		t.Fatalf("vectors = %d, want only the vet note's", e.vectors())
+	}
+	if got := shaun.found("veterinarian"); !reflect.DeepEqual(got, []string{vet}) {
+		t.Fatalf("veterinarian = %v, want the vet note", got)
+	}
+}
+
 func TestSearchByMeaningSeesOnlyWhatTheCallerCan(t *testing.T) {
 	e := newEnv(t)
 	func() { m := &concepts{}; e.broker().SetEmbedders(m, m) }()
