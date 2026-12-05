@@ -329,8 +329,8 @@ as a `SearchResponse`:
 - **By meaning too, when the server has an embedding model.** Each note that may leave
   the server gets a vector (`notes_vec`, sqlite-vec), made from its words and what was
   read out of its links and files, by the note's index job once the secret scan has
-  passed it. A query is embedded the same way (the server waits up to 1.5 seconds, and
-  remembers recent queries) and the notes nearest to it are found, no further than a set
+  passed it. A query is embedded by the same model, prefixed with the instruction it
+  takes for searches (the server waits up to 2 seconds, and remembers recent queries) and the notes nearest to it are found, no further than a set
   distance, so a search doesn't end in a tail of unrelated notes. A match found this way
   has the source `semantic` and no snippet. The two rankings are joined by reciprocal
   rank fusion: a note scores 1/(60 + its place) in each ranking it is in.

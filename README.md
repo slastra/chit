@@ -189,7 +189,7 @@ only ever offered. The server never labels a note for anyone.
 | :--- | :--- | :--- |
 | `OPENROUTER_API_KEY` (or `CHIT_OPENROUTER_KEY`) | *(empty, off)* | Enables embeddings and media reading |
 | `CHIT_EXTRACT_MODEL` | `google/gemini-3.1-flash-lite` | Vision/audio extraction model |
-| `CHIT_EMBED_MODEL` | `openai/text-embedding-3-small` | 1,536-dim embedding model for search |
+| `CHIT_EMBED_MODEL` | `qwen/qwen3-embedding-8b` | 1,536-dim embedding model for search |
 | `CHIT_AI_DAILY_USD` | `0.50` | Daily spend cap (backfills pause at 80%) |
 | `CHIT_AI_MONTHLY_USD` | `5.00` | Monthly spend cap |
 | `CHIT_AI_SEARCH_RESERVE_USD` | `0.05` | Daily reserve kept for live search queries |

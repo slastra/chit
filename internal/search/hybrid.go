@@ -24,20 +24,26 @@ const (
 	// notes are always nearest to something; without a limit every search
 	// would end in a tail of notes that have nothing to do with it.
 	//
-	// It belongs to the model (openai/text-embedding-3-small) and was set
-	// from a trial on 2026-12-05: 20 made-up household notes, 28 short
-	// queries. Notes that answered a query sat between 0.45 and 0.79 away
-	// (half within 0.64); notes that didn't, almost all past 0.67. At 0.65
-	// just over half the right notes come back and 1 wrong one in 534 does.
-	// At 0.70 most right ones do, with 1 wrong in 50, and that share is of
-	// every note someone has, so it grows with the notes. Wrong "related"
-	// notes cost more than missing ones here: keywords still find the rest.
-	// Measure again before changing the model or this.
-	MaxDistance = 0.65
+	// It belongs to the model (qwen/qwen3-embedding-8b, queries with
+	// queryInstruction) and was set from a trial on 2026-12-05: 20 made-up
+	// household notes, 28 short queries. Notes that answered a query sat
+	// between 0.35 and 0.68 away (half within 0.57); notes that didn't,
+	// almost all past 0.63. At 0.62 about 21 of the 26 right notes come
+	// back, and 4 wrong ones in 534, each close to right (the party note
+	// for "presents", the packing list for "shopping list"); at 0.63 a
+	// search for "the" starts to find something. At 0.68 all the right
+	// notes come back, with 17 wrong. That share is of every note someone
+	// has, so it grows with the notes, and wrong "related" notes cost more
+	// than missing ones here: keywords still find the rest. Measure again
+	// before changing the model or this.
+	MaxDistance = 0.62
 	// queryWait is how long a search waits for its query's vector. The app
 	// is already showing this device's own matches; past this the keyword
-	// answer goes out alone, marked degraded.
-	queryWait = 1500 * time.Millisecond
+	// answer goes out alone, marked degraded. Qwen3's fastest provider
+	// answers in about half a second, but one search in fifteen took 1.5
+	// to 1.8 (2026-12-05); OpenAI never passed 0.6, and this was 1.5s then.
+	// The app and the TUI wait 8s for the answer.
+	queryWait = 2 * time.Second
 	// rrfK is the constant in reciprocal rank fusion: a note's score is the
 	// sum over the two rankings of 1/(rrfK + its place). 60 is the usual
 	// value; it keeps one ranking's first place from drowning the other.
@@ -170,7 +176,7 @@ func semantic(app core.App, visible string, params dbx.Params, vec []float32) ([
 		FROM (
 			SELECT note_id, distance FROM notes_vec
 			WHERE embedding MATCH {:q} AND k = {:k} AND note_id IN (
-				SELECT note FROM chit_search_docs WHERE vec_hash != '' AND note IN (` + visible + `)
+				SELECT note FROM chit_search_docs WHERE ` + currentVec + ` AND note IN (` + visible + `)
 			)
 		) v
 		JOIN notes n ON n.id = v.note_id

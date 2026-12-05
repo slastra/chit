@@ -167,6 +167,7 @@ func fallbackCost(model string, promptTokens, completionTokens int) float64 {
 	type rate struct{ inPerM, outPerM float64 }
 	rates := map[string]rate{
 		"openai/text-embedding-3-small": {0.02, 0},
+		"qwen/qwen3-embedding-8b":       {0.01, 0},
 		"google/gemini-2.5-flash-lite":  {0.10, 0.40},
 		"google/gemini-3.1-flash-lite":  {0.25, 1.50},
 		"google/gemini-3.5-flash-lite":  {0.30, 2.50},

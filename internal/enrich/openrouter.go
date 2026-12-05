@@ -23,7 +23,11 @@ const (
 	// repeats the text it reads until it runs out of tokens (two minutes
 	// and 65,000 tokens, every time, on the same photo). 3.1 doesn't.
 	DefaultExtractModel = "google/gemini-3.1-flash-lite"
-	DefaultEmbedModel   = "openai/text-embedding-3-small"
+	// DefaultEmbedModel turns notes and searches into vectors. Chosen on
+	// 2026-12-05 over openai/text-embedding-3-small: half the price, and on
+	// our trial (21 household searches with a right answer) it put the
+	// right note first 20 times to OpenAI's 17, given queryInstruction.
+	DefaultEmbedModel = "qwen/qwen3-embedding-8b"
 )
 
 // OpenRouterConfig configures the OpenRouter HTTP client.
@@ -142,12 +146,50 @@ func (s *scopedEmbedder) Embed(ctx context.Context, texts []string) ([][]float32
 	if _, ok := ctx.Value(usageMetaKey{}).(usageMeta); !ok {
 		ctx = WithUsageContext(ctx, s.kind, s.priority, "", "")
 	}
+	// what people type into search is a query; everything else is a note
+	if prefix := queryInstruction(s.or.cfg.EmbedModel); prefix != "" && s.kind == UsageSearchEmbed {
+		queries := make([]string, len(texts))
+		for i, t := range texts {
+			queries[i] = prefix + t
+		}
+		texts = queries
+	}
 	return s.or.Embed(ctx, texts)
 }
 
 // providerPrefs enforces zero data retention on every OpenRouter request.
 var providerPrefs = map[string]any{
 	"data_collection": "deny",
+}
+
+// embedPrefs adds, for embeddings, that a provider must honor every
+// parameter: one that ignored "dimensions" would answer a vector of the
+// model's full width (4,096 for Qwen3).
+var embedPrefs = map[string]any{
+	"data_collection":    "deny",
+	"require_parameters": true,
+}
+
+// searchEmbedPrefs routes a search to whichever provider is answering
+// fastest.
+var searchEmbedPrefs = map[string]any{
+	"data_collection":    "deny",
+	"require_parameters": true,
+	"sort":               "latency",
+}
+
+// EmbedDims is the width every vector is asked for, and the width of the
+// notes_vec table.
+const EmbedDims = 1536
+
+// queryInstruction is what a search is prefixed with before it is
+// embedded, for a model trained to take one (notes are embedded as they
+// are). It moved Qwen3 from 13 to 20 right-first in 21 on our trial.
+func queryInstruction(model string) string {
+	if strings.HasPrefix(model, "qwen/qwen3-embedding") {
+		return "Instruct: Given a search typed into a household notes app, find the notes it is looking for\nQuery: "
+	}
+	return ""
 }
 
 // Embed implements Embedder using OpenRouter's /embeddings endpoint.
@@ -164,9 +206,15 @@ func (o *OpenRouter) Embed(ctx context.Context, texts []string) ([][]float32, er
 	}
 
 	reqBody := map[string]any{
-		"model":    o.cfg.EmbedModel,
-		"input":    texts,
-		"provider": providerPrefs,
+		"model":      o.cfg.EmbedModel,
+		"input":      texts,
+		"dimensions": EmbedDims,
+		"provider":   embedPrefs,
+	}
+	if meta.kind == UsageSearchEmbed {
+		// someone is waiting: search gives up on meaning after 2s (queryWait),
+		// and a slow Qwen3 provider can take that long
+		reqBody["provider"] = searchEmbedPrefs
 	}
 	var resp struct {
 		Data []struct {

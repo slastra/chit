@@ -22,7 +22,8 @@ func NearestAmong(app core.App, noteID string, candidates []string) ([]string, e
 		return nil, nil
 	}
 	var vec []byte
-	err := app.DB().NewQuery("SELECT embedding FROM notes_vec WHERE note_id = {:n}").
+	err := app.DB().NewQuery(`SELECT embedding FROM notes_vec WHERE note_id = {:n}
+		AND note_id IN (SELECT note FROM chit_search_docs WHERE ` + currentVec + `)`).
 		Bind(dbx.Params{"n": noteID}).Row(&vec)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && len(vec) == 0) {
 		return nil, nil
@@ -45,7 +46,7 @@ func NearestAmong(app core.App, noteID string, candidates []string) ([]string, e
 	err = app.DB().NewQuery(`
 		SELECT note_id FROM notes_vec
 		WHERE embedding MATCH {:q} AND k = {:k} AND note_id IN (
-			SELECT note FROM chit_search_docs WHERE vec_hash != '' AND note IN (` + strings.Join(marks, ", ") + `)
+			SELECT note FROM chit_search_docs WHERE ` + currentVec + ` AND note IN (` + strings.Join(marks, ", ") + `)
 		)
 		ORDER BY distance`).Bind(p).Column(&ids)
 	return ids, err

@@ -19,12 +19,19 @@ import (
 )
 
 // Dims is the width of a note's vector, fixed by the notes_vec table.
-const Dims = 1536
+const Dims = enrich.EmbedDims
 
 // vecVersion names how a note becomes the text that is embedded, and with
 // what model. Change it when either changes: every vector is then made
-// again, a few at a time, by the backfill.
-const vecVersion = "e1"
+// again, a few at a time, by the backfill, and until a note's is, search
+// leaves it out (vectors from two models can't be compared).
+//
+// e1: openai/text-embedding-3-small. e2: qwen/qwen3-embedding-8b.
+const vecVersion = "e2"
+
+// currentVec is the SQL condition that a chit_search_docs row's vector was
+// made the current way.
+const currentVec = "vec_hash LIKE '" + vecVersion + ":%'"
 
 // maxEmbedChars caps the text sent for one note. The model reads about
 // 8,000 tokens; this stays well inside that for any language.

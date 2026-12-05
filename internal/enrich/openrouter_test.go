@@ -233,3 +233,38 @@ func TestPartialString(t *testing.T) {
 		t.Errorf("uniqueLines = %q", got)
 	}
 }
+
+// A search is embedded with the model's instruction and a note without
+// one; both ask for EmbedDims from a provider that honors it.
+func TestEmbedQueriesGetTheInstruction(t *testing.T) {
+	var got []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, body)
+		json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{{"index": 0, "embedding": []float32{1}}}})
+	}))
+	defer srv.Close()
+	or := NewOpenRouter(OpenRouterConfig{APIKey: "k", BaseURL: srv.URL, Client: srv.Client()}, nil)
+	or.EmbedderFor(UsageSearchEmbed, PriorityLive).Embed(context.Background(), []string{"vet bill"})
+	or.EmbedderFor(UsageIndexEmbed, PriorityBackfill).Embed(context.Background(), []string{"vet bill"})
+	if len(got) != 2 {
+		t.Fatalf("%d requests", len(got))
+	}
+	query, note := got[0]["input"].([]any)[0].(string), got[1]["input"].([]any)[0].(string)
+	if !strings.HasPrefix(query, "Instruct: ") || !strings.HasSuffix(query, "\nQuery: vet bill") || note != "vet bill" {
+		t.Fatalf("query = %q, note = %q", query, note)
+	}
+	if prov := got[0]["provider"].(map[string]any); prov["sort"] != "latency" {
+		t.Fatalf("a search should go to the fastest provider: %v", prov)
+	}
+	if prov := got[1]["provider"].(map[string]any); prov["sort"] != nil {
+		t.Fatalf("a note needn't: %v", prov)
+	}
+	for _, b := range got {
+		prov, _ := b["provider"].(map[string]any)
+		if b["model"] != DefaultEmbedModel || b["dimensions"] != float64(EmbedDims) || prov["require_parameters"] != true || prov["data_collection"] != "deny" {
+			t.Fatalf("request = %v", b)
+		}
+	}
+}
