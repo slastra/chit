@@ -51,7 +51,7 @@ func (f *fakeSource) Suggestions(context.Context) (*protocol.SuggestionsResponse
 	return &protocol.SuggestionsResponse{}, nil
 }
 func (f *fakeSource) AnswerSuggestion(context.Context, string, string, string) error { return nil }
-func (f *fakeSource) Image(context.Context, protocol.Attachment) (string, error) {
+func (f *fakeSource) Image(context.Context, protocol.Attachment, bool) (string, error) {
 	return f.image, nil
 }
 func (f *fakeSource) Status(context.Context) Status { return Status{Online: true, Via: "chitd"} }
@@ -79,6 +79,7 @@ func newTestModel(t *testing.T, images bool) (*model, *fakeSource) {
 	src := &fakeSource{snap: snapshot()}
 	m := newModel(Config{Source: src, Me: me, Clock: hlc.New("test"), Images: images,
 		ParseWhen: func(s string, now time.Time) (time.Time, error) { return now.Add(time.Hour), nil }}, src.snap)
+	m.Update(drawnMsg{})
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
 	return m, src
 }
@@ -263,6 +264,12 @@ func TestPicturesAreDrawnWithPlaceholders(t *testing.T) {
 	m, src := newTestModel(t, true)
 	src.image = path
 	m.cellW, m.cellH = 10, 20
+	// set up before the source had its file: start the pictures over
+	for k := range m.pics {
+		if strings.HasSuffix(k, "/thumb") || strings.HasSuffix(k, "/full") {
+			delete(m.pics, k)
+		}
+	}
 	m.sel = "vet000000000001"
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'l', Text: "l"}) // open it
 	var raw []string
@@ -285,7 +292,7 @@ func TestPicturesAreDrawnWithPlaceholders(t *testing.T) {
 		}
 	}
 	all := strings.Join(raw, "")
-	p := m.pics["photo0000000001"]
+	p := m.pics["photo0000000001/full"]
 	if p == nil || !p.sent || p.cols != 20 || p.rows != 5 {
 		t.Fatalf("picture = %+v, want sent and placed at 20x5 cells", p)
 	}
@@ -293,8 +300,14 @@ func TestPicturesAreDrawnWithPlaceholders(t *testing.T) {
 		t.Fatalf("raw output doesn't transmit and place: %.120q", all)
 	}
 	screen := m.render()
-	if n := strings.Count(screen, string(kitty.Placeholder)); n != 100 {
-		t.Fatalf("screen has %d placeholder cells, want 20x5", n)
+	// the picture (20x5), its row's thumbnail and the header's mark
+	thumb := m.pics["photo0000000001/thumb"]
+	if thumb == nil || !thumb.sent || thumb.rows != 2 {
+		t.Fatalf("thumbnail = %+v, want sent, two rows tall", thumb)
+	}
+	want := 100 + thumb.cols*thumb.rows + 2
+	if n := strings.Count(screen, string(kitty.Placeholder)); n != want {
+		t.Fatalf("screen has %d placeholder cells, want %d", n, want)
 	}
 	for i, l := range strings.Split(screen, "\n") {
 		if w := ansi.StringWidth(l); w > 120 {
@@ -332,5 +345,15 @@ func TestTransmitChunks(t *testing.T) {
 	}
 	if !strings.Contains(s, "i=7,q=2,m=1;") || !strings.HasSuffix(s, "\x1b\\") || strings.Count(s, "m=0") != 1 {
 		t.Fatalf("chunking is off: %.80q", s)
+	}
+}
+
+func TestSnippetsLeaveOutMarkdown(t *testing.T) {
+	got := plainText("# Saturday\n- [ ] book the **campsite**\n2. call `Mom`\n* bread")
+	if want := "Saturday\nbook the campsite\ncall Mom\nbread"; got != want {
+		t.Fatalf("plainText = %q, want %q", got, want)
+	}
+	if got := plainText("…Sunday · - [ ] book the campsite · - [x] check"); got != "…Sunday · book the campsite · check" {
+		t.Fatalf("a server snippet = %q", got)
 	}
 }

@@ -82,6 +82,11 @@ type model struct {
 	reloadGen  int
 	searchGen  int
 	pendingSel string // a new note to select once it arrives
+
+	// drawn is set once the first frame is up. Kitty keeps a placement on
+	// the screen it was made on, so nothing is sent before the program has
+	// moved to the alternate screen.
+	drawn bool
 }
 
 type row struct {
@@ -95,11 +100,14 @@ func newModel(cfg Config, snap *protocol.Snapshot) *model {
 	si.Placeholder = "search"
 	pi := textinput.New()
 	m := &model{
-		cfg: cfg, src: cfg.Source, th: newTheme(cfg.Accent), people: map[string]string{},
+		cfg: cfg, src: cfg.Source, th: newTheme(cfg.Accent, cfg.NerdIcons), people: map[string]string{},
 		search: si, prompt: pi, suggestions: map[string]protocol.Suggestion{},
 		pics: map[string]*picture{}, nextPic: uint32(time.Now().UnixNano()%9000) + 1000,
 		width: 100, height: 30, cellW: 9, cellH: 18,
 	}
+	m.pics["mark"] = stillPicture(m.nextPic+1, markPNG)
+	m.pics["mark-full"] = stillPicture(m.nextPic+2, markFullPNG)
+	m.nextPic += 2
 	m.setSnapshot(snap)
 	return m
 }
@@ -112,6 +120,7 @@ type (
 		err  error
 	}
 	changedMsg struct{}
+	drawnMsg   struct{}
 	reloadMsg  struct{ gen int }
 	peopleMsg  []protocol.Person
 	statusMsg  Status
@@ -211,7 +220,8 @@ func (m *model) say(s string) {
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.loadPeople(), m.loadStatus(), m.loadSuggestions(), every(3*time.Second, statusTick{}))
+	return tea.Batch(m.loadPeople(), m.loadStatus(), m.loadSuggestions(), every(3*time.Second, statusTick{}),
+		tea.RequestBackgroundColor, every(60*time.Millisecond, drawnMsg{}))
 }
 
 // ---- state ---------------------------------------------------------------
@@ -407,6 +417,10 @@ func (m *model) canEdit(n protocol.Note) bool {
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	switch msg := msg.(type) {
+	case drawnMsg:
+		m.drawn = true
+	case tea.BackgroundColorMsg:
+		m.th.setBackground(msg.Color)
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.measureCells()
@@ -476,7 +490,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case editedMsg:
 		cmds = append(cmds, m.finishEdit(msg))
 	case pictureMsg:
-		p := m.pics[msg.att]
+		p := m.pics[msg.key]
 		if p != nil {
 			p.loading = false
 			if msg.err != nil {
@@ -546,29 +560,24 @@ func (m *model) pictureBox() (cols, rows int) {
 	return max(1, nw-2), max(4, m.bodyHeight()*3/5)
 }
 
-// syncPictures makes sure the open note's pictures are on their way, and
-// placed at the size the pane draws them.
+// syncPictures makes sure what the screen shows is on its way to Kitty and
+// placed at the size it is drawn: the mark, the open note's pictures, and a
+// thumbnail for each note in view that has one.
 func (m *model) syncPictures() tea.Cmd {
-	if !m.cfg.Images {
-		return nil
-	}
-	n, ok := m.note()
-	if !ok {
+	if !m.cfg.Images || !m.drawn {
 		return nil
 	}
 	var cmds []tea.Cmd
-	maxCols, maxRows := m.pictureBox()
-	for _, a := range m.lib.files[n.ID] {
-		if !pictureOf(a) {
-			continue
-		}
-		p := m.pics[a.ID]
+	want := func(key string, maxCols, maxRows int, load func() tea.Cmd) {
+		p := m.pics[key]
 		if p == nil {
+			if load == nil {
+				return
+			}
 			m.nextPic++
-			p = &picture{id: m.nextPic, loading: true}
-			m.pics[a.ID] = p
-			cmds = append(cmds, loadPicture(m.src, a))
-			continue
+			m.pics[key] = &picture{id: m.nextPic, loading: true}
+			cmds = append(cmds, load())
+			return
 		}
 		cols, rows := fit(p.w, p.h, m.cellW, m.cellH, maxCols, maxRows)
 		switch {
@@ -581,6 +590,28 @@ func (m *model) syncPictures() tea.Cmd {
 		case p.sent && (cols != p.cols || rows != p.rows):
 			p.cols, p.rows = cols, rows
 			cmds = append(cmds, tea.Raw(place(p.id, cols, rows)))
+		}
+	}
+
+	want("mark", 2, 1, nil)
+	n, open := m.note()
+	if !open {
+		want("mark-full", 16, 8, nil)
+	}
+	if open {
+		maxCols, maxRows := m.pictureBox()
+		for _, a := range m.lib.files[n.ID] {
+			if pictureOf(a) {
+				a := a
+				want(a.ID+"/full", maxCols, maxRows, func() tea.Cmd { return loadPicture(m.src, a, false, a.ID+"/full") })
+			}
+		}
+	}
+	if !(m.narrow() && m.opened) {
+		for _, id := range m.visibleNotes() {
+			if a, ok := m.firstPicture(id); ok {
+				want(a.ID+"/thumb", m.thumbCols(), 2, func() tea.Cmd { return loadPicture(m.src, a, true, a.ID+"/thumb") })
+			}
 		}
 	}
 	return tea.Batch(cmds...)

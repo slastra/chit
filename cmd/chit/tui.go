@@ -46,6 +46,7 @@ func tuiCmd() *cobra.Command {
 				ParseWhen: parseWhen,
 				Images:    !noImages && kittyGraphics(),
 				Accent:    tui.Accent(),
+				NerdIcons: nerdFont(),
 			})
 		},
 	}
@@ -60,6 +61,38 @@ func kittyGraphics() bool {
 		return false
 	}
 	return os.Getenv("TERM") == "xterm-kitty" || os.Getenv("KITTY_WINDOW_ID") != ""
+}
+
+// nerdFont reports whether the terminal's font has Nerd Font icons:
+// CHIT_ICONS=nerd or plain says, else Kitty's font settings are read.
+func nerdFont() bool {
+	switch os.Getenv("CHIT_ICONS") {
+	case "nerd":
+		return true
+	case "plain":
+		return false
+	}
+	if !kittyGraphics() {
+		return false
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return false
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "kitty", "*.conf"))
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "font_family") && strings.Contains(strings.ToLower(line), "nerd") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // editorCommand is $VISUAL, else $EDITOR, else nvim if it's installed, else vi.
@@ -112,7 +145,11 @@ func (t *tuiSource) AnswerSuggestion(ctx context.Context, id, status, label stri
 // thumb is the size pictures are asked for: wide enough for any pane.
 const thumb = "1080x0"
 
-func (t *tuiSource) Image(ctx context.Context, a protocol.Attachment) (string, error) {
+func (t *tuiSource) Image(ctx context.Context, a protocol.Attachment, small bool) (string, error) {
+	size := thumb
+	if small {
+		size = "320x320"
+	}
 	// a file still waiting to upload is on this computer already
 	if a.Pending && a.Local != "" {
 		if _, err := os.Stat(a.Local); err == nil {
@@ -121,7 +158,7 @@ func (t *tuiSource) Image(ctx context.Context, a protocol.Attachment) (string, e
 	}
 	poster := strings.HasPrefix(a.Type, "video/")
 	if !poster && t.sock != nil {
-		r, err := t.sock.Call(ctx, sock.Request{Op: "fetch", ID: a.ID, Thumb: thumb})
+		r, err := t.sock.Call(ctx, sock.Request{Op: "fetch", ID: a.ID, Thumb: size})
 		if err == nil && r.OK && r.Path != "" {
 			return r.Path, nil
 		}
@@ -136,7 +173,7 @@ func (t *tuiSource) Image(ctx context.Context, a protocol.Attachment) (string, e
 		kind = "poster"
 		a.File = a.Poster
 	}
-	path := filepath.Join(dir, "chit", "tui", kind, a.ID, filepath.Base(a.File))
+	path := filepath.Join(dir, "chit", "tui", kind, size, a.ID, filepath.Base(a.File))
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
 	}
@@ -151,7 +188,7 @@ func (t *tuiSource) Image(ctx context.Context, a protocol.Attachment) (string, e
 	if err != nil {
 		return "", err
 	}
-	err = t.s.c.Download(ctx, a, thumb, f)
+	err = t.s.c.Download(ctx, a, size, f)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

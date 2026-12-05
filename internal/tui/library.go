@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -276,7 +277,7 @@ func (l *library) snippet(id string, matches []protocol.SearchMatch) string {
 			}
 			continue
 		}
-		if s := oneLine(m.Snippet); s != "" {
+		if s := oneLine(plainText(m.Snippet)); s != "" {
 			return sourceLabel(m.Source) + s
 		}
 	}
@@ -298,7 +299,19 @@ func (l *library) snippet(id string, matches []protocol.SearchMatch) string {
 		// the title line shows the body's first line already
 		_, body, _ = strings.Cut(body, "\n")
 	}
-	return oneLine(body)
+	return oneLine(plainText(body))
+}
+
+var (
+	// a line's lead, at its start or after the " · " the server's
+	// snippets join lines with
+	mdLead = regexp.MustCompile(`(?m)(^|· )\s*(?:#{1,6}\s+|[-*+•]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)`)
+	mdInline = regexp.MustCompile("\\*\\*|__|`")
+)
+
+// plainText is Markdown as a snippet shows it: without the marks.
+func plainText(s string) string {
+	return mdInline.ReplaceAllString(mdLead.ReplaceAllString(s, "$1"), "")
 }
 
 func sourceLabel(src string) string {

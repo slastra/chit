@@ -28,9 +28,10 @@ type Source interface {
 	Search(ctx context.Context, q string) (*protocol.SearchResponse, error)
 	Suggestions(ctx context.Context) (*protocol.SuggestionsResponse, error)
 	AnswerSuggestion(ctx context.Context, id, status, label string) error
-	// Image is a local file with a picture of the attachment: a picture's
-	// thumbnail, or a video's poster frame. It may download it first.
-	Image(ctx context.Context, a protocol.Attachment) (string, error)
+	// Image is a local file with a picture of the attachment: a picture,
+	// or a video's poster frame; small (a square crop) when thumb is set.
+	// It may download it first.
+	Image(ctx context.Context, a protocol.Attachment, thumb bool) (string, error)
 	Status(ctx context.Context) Status
 }
 
@@ -56,4 +57,6 @@ type Config struct {
 	// Accent colors the selection and the active shelf. Nil uses the
 	// terminal's own blue.
 	Accent color.Color
+	// NerdIcons uses a Nerd Font's icons; otherwise plain Unicode.
+	NerdIcons bool
 }
