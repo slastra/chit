@@ -98,38 +98,6 @@ ImageProvider fileImage(String path) => FileImage(File(path));
 /// Writes a copy of a file where the user chose to save it.
 Future<void> copyTo(String from, String to) async => File(from).copy(to);
 
-/// An image on the clipboard, for pasting into a note. Read with wl-paste
-/// (the desk is Wayland; Flutter's own clipboard is text only). Null when
-/// the clipboard offers plain text too: then the text paste wins.
-Future<({String name, Uint8List bytes})?> clipboardImage() async {
-  if (defaultTargetPlatform != TargetPlatform.linux || Platform.environment['WAYLAND_DISPLAY'] == null) return null;
-  try {
-    final types = await Process.run('wl-paste', ['--list-types']);
-    if (types.exitCode != 0) return null;
-    final offered = (types.stdout as String).split('\n').map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
-    if (offered.any((t) => t == 'text/plain' || t.startsWith('text/plain;') || t == 'UTF8_STRING')) return null;
-    final type = offered.firstWhere((t) => t.startsWith('image/'), orElse: () => '');
-    if (type.isEmpty) return null;
-    final r = await Process.run('wl-paste', ['--no-newline', '--type', type], stdoutEncoding: null);
-    if (r.exitCode != 0) return null;
-    final bytes = Uint8List.fromList(r.stdout as List<int>);
-    final ext = switch (type) {
-      'image/jpeg' => 'jpg',
-      'image/svg+xml' => 'svg',
-      _ => type.substring('image/'.length),
-    };
-    final now = DateTime.now();
-    String two(int n) => n.toString().padLeft(2, '0');
-    return (
-      name:
-          'Pasted image ${now.year}-${two(now.month)}-${two(now.day)} ${two(now.hour)}.${two(now.minute)}.${two(now.second)}.$ext',
-      bytes: bytes,
-    );
-  } on ProcessException {
-    return null; // no wl-paste
-  }
-}
-
 /// A scratch path for a recording.
 Future<String> recordingPath(String ext) async =>
     '${(await getTemporaryDirectory()).path}/chit-memo-${DateTime.now().millisecondsSinceEpoch}.$ext';

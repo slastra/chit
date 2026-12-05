@@ -130,8 +130,6 @@ ImageProvider fileImage(String path) => throw UnsupportedError('no files on the 
 
 Future<void> copyTo(String from, String to) => throw UnsupportedError('no files on the web');
 
-Future<({String name, Uint8List bytes})?> clipboardImage() async => null;
-
 Future<String> recordingPath(String ext) async => '';
 
 Future<int> sizeOf(String path) async => 0;

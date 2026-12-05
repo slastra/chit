@@ -1,5 +1,7 @@
 package us.lastra.chit
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -57,6 +59,25 @@ class MainActivity : FlutterActivity() {
                     @Suppress("UNCHECKED_CAST")
                     NoteShortcuts.disable(this, call.arguments as List<String>, getString(R.string.shortcut_gone))
                     result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        // an image on the clipboard, for "Paste image" (Flutter's own
+        // clipboard is text only)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "chit/clipboard").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasImage" -> result.success(clipboardImageUri(textWins = false, peek = true) != null)
+                "image" -> {
+                    val uri = clipboardImageUri(textWins = call.argument<Boolean>("textWins") == true, peek = false)
+                    if (uri == null) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        val read = readImage(uri)
+                        runOnUiThread { result.success(read) }
+                    }.start()
                 }
                 else -> result.notImplemented()
             }
@@ -180,6 +201,46 @@ class MainActivity : FlutterActivity() {
             dir.deleteRecursively()
             null
         }
+    }
+
+    /** The clipboard's image, if it holds one. [peek] reads only the clip's
+     *  description, so the system doesn't announce a paste; that is enough
+     *  to know there is an image but not where. With [textWins], plain text
+     *  on the clipboard means no image (a Ctrl+V that a text field takes). */
+    private fun clipboardImageUri(textWins: Boolean, peek: Boolean): Uri? {
+        val clipboard = getSystemService(ClipboardManager::class.java) ?: return null
+        val description = clipboard.primaryClipDescription ?: return null
+        val image = (0 until description.mimeTypeCount).any { description.getMimeType(it).startsWith("image/") }
+        if (!image) return null
+        if (textWins && description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return null
+        if (peek) return Uri.EMPTY
+        val clip = clipboard.primaryClip ?: return null
+        for (i in 0 until clip.itemCount) {
+            val uri = clip.getItemAt(i).uri ?: continue
+            if (uri.scheme != "content") continue
+            if (contentResolver.getType(uri)?.startsWith("image/") == true) return uri
+        }
+        return null
+    }
+
+    /** An image's bytes and type, or null when unreadable or too big. */
+    private fun readImage(uri: Uri): Map<String, Any>? = try {
+        val mime = contentResolver.getType(uri) ?: "image/png"
+        contentResolver.openInputStream(uri)?.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(1 shl 16)
+            var total = 0L
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > MAX_ATTACHMENT) return null
+                out.write(buf, 0, n)
+            }
+            mapOf("mime" to mime, "bytes" to out.toByteArray())
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /** Share copies the app never took (or kept) are gone after a day. */

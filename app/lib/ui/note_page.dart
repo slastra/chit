@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,7 +14,7 @@ import '../core/order.dart';
 import '../core/protocol.dart';
 import '../core/reminders.dart';
 import '../core/roles.dart';
-import '../data/local_files.dart' show clipboardImage;
+import '../data/pasted_images.dart';
 import '../data/media.dart';
 import '../data/replica.dart';
 import '../data/sync.dart';
@@ -107,6 +108,10 @@ class _NotePageState extends ConsumerState<NotePage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _stopPasting = listenForPastedImages((img) {
+      if (_mayPaste) unawaited(_attach([(name: img.name, size: img.bytes.length, path: null, bytes: img.bytes)]));
+    });
+    unawaited(_checkClipboard());
     // a new note's fields are the truth from the start: the note arriving
     // in the library must not reset what has been typed since it was sent
     if (widget.noteId == null) _loaded = true;
@@ -132,6 +137,8 @@ class _NotePageState extends ConsumerState<NotePage> {
     _leave();
     _life.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _stopPasting();
+    _clipboardImage.dispose();
     _checkOff.flush();
     for (final t in _timers.values) {
       t.cancel();
@@ -249,17 +256,22 @@ class _NotePageState extends ConsumerState<NotePage> {
     if (mounted) await _attach(picked);
   }
 
+  /// Whether a paste here may attach: the note can be changed and is the
+  /// page in front.
+  bool get _mayPaste => _editable && mounted && (ModalRoute.of(context)?.isCurrent ?? false);
+
   /// Ctrl+V with an image on the clipboard attaches it. The text fields
   /// still paste text as usual; an image comes through only when the
-  /// clipboard has no plain text to offer.
+  /// clipboard has no plain text to offer. (The web hears of a pasted image
+  /// in the browser's paste event instead.)
   bool _onKey(KeyEvent e) {
     final paste =
         e is KeyDownEvent &&
         e.logicalKey == LogicalKeyboardKey.keyV &&
         (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed);
-    if (paste && _editable && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+    if (paste && _mayPaste) {
       unawaited(() async {
-        final img = await clipboardImage();
+        final img = await clipboardImage(textWins: true);
         if (img != null && mounted) {
           await _attach([(name: img.name, size: img.bytes.length, path: null, bytes: img.bytes)]);
         }
@@ -267,6 +279,57 @@ class _NotePageState extends ConsumerState<NotePage> {
     }
     return false;
   }
+
+  late final void Function() _stopPasting;
+
+  /// Whether the clipboard holds an image, so a text field's menu offers
+  /// to paste it. Checked on arriving, on coming back to the app (where
+  /// it was likely copied) and as a menu opens.
+  final _clipboardImage = ValueNotifier(false);
+
+  Future<void> _checkClipboard() async {
+    final has = await clipboardHasImage();
+    if (mounted) _clipboardImage.value = has;
+  }
+
+  Future<void> _pasteImage() async {
+    final img = await clipboardImage();
+    if (!mounted) return;
+    if (img == null) {
+      showMessage("Couldn't read that image");
+      return;
+    }
+    await _attach([(name: img.name, size: img.bytes.length, path: null, bytes: img.bytes)]);
+  }
+
+  /// A text field's menu (long-press or right-click): the usual, and
+  /// "Paste image" right after Paste when the clipboard holds one. The web
+  /// keeps the browser's own menu, whose Paste the page hears about.
+  EditableTextContextMenuBuilder? get _fieldMenu => kIsWeb
+      ? null
+      : (context, field) {
+          unawaited(_checkClipboard());
+          return ValueListenableBuilder(
+            valueListenable: _clipboardImage,
+            builder: (context, image, _) {
+              final items = [...field.contextMenuButtonItems];
+              if (image && _editable) {
+                final at = items.indexWhere((i) => i.type == ContextMenuButtonType.paste);
+                items.insert(
+                  at < 0 ? items.length : at + 1,
+                  ContextMenuButtonItem(
+                    label: 'Paste image',
+                    onPressed: () {
+                      field.hideToolbar();
+                      unawaited(_pasteImage());
+                    },
+                  ),
+                );
+              }
+              return AdaptiveTextSelectionToolbar.buttonItems(anchors: field.contextMenuAnchors, buttonItems: items);
+            },
+          );
+        };
 
   void _removeFile(Attachment a) => removeAttachment(ref, a);
 
@@ -292,7 +355,13 @@ class _NotePageState extends ConsumerState<NotePage> {
   /// front, that this device is in it; null while it is not saying so.
   Timer? _here;
   DateTime _typed = DateTime(0);
-  late final _life = AppLifecycleListener(onHide: _leave, onShow: () => _shared ? _arrive() : null);
+  late final _life = AppLifecycleListener(
+    onHide: _leave,
+    onShow: () {
+      if (_shared) _arrive();
+      unawaited(_checkClipboard());
+    },
+  );
   bool _shared = false;
 
   void _say({bool editing = false, bool gone = false}) {
@@ -592,6 +661,8 @@ class _NotePageState extends ConsumerState<NotePage> {
         item: it,
         editable: editable,
         canIndent: canIndent,
+        menu: _fieldMenu,
+        insertion: _insertion,
         checked: _checkOff.showsChecked(it.id) ? !it.checked : it.checked,
         controller: _itemCtl(it),
         focusNode: _itemNode(it.id),
@@ -809,6 +880,7 @@ class _NotePageState extends ConsumerState<NotePage> {
                               ),
                             TextField(
                               contentInsertionConfiguration: _insertion,
+                              contextMenuBuilder: _fieldMenu,
                               controller: _title,
                               focusNode: _titleFocus,
                               readOnly: !editable,
@@ -840,6 +912,7 @@ class _NotePageState extends ConsumerState<NotePage> {
                                   _later('body', () => _sendText('body'));
                                 },
                                 contentInsertionConfiguration: _insertion,
+                                contextMenuBuilder: _fieldMenu,
                               ),
                             if (isList) ...[
                               // open items reorder by their handles
@@ -1061,6 +1134,8 @@ class _ItemRow extends StatefulWidget {
     required this.onRemoveEmpty,
     this.canIndent = false,
     this.handle,
+    this.menu,
+    this.insertion,
   });
 
   final Item item;
@@ -1078,6 +1153,11 @@ class _ItemRow extends StatefulWidget {
 
   /// What the row is dragged by, before its checkbox (open items only).
   final Widget? handle;
+
+  /// The note's text-field menu and keyboard insertions, so an item can
+  /// take a pasted image too.
+  final EditableTextContextMenuBuilder? menu;
+  final ContentInsertionConfiguration? insertion;
 
   /// A viewer sees the list but cannot change it.
   final bool editable;
@@ -1149,6 +1229,8 @@ class _ItemRowState extends State<_ItemRow> {
                 },
                 child: TextField(
                   readOnly: !widget.editable,
+                  contextMenuBuilder: widget.menu,
+                  contentInsertionConfiguration: widget.insertion,
                   controller: widget.controller,
                   focusNode: widget.focusNode,
                   style: theme.textTheme.bodyLarge?.copyWith(
