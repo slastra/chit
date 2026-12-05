@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:chit/data/pasted_images.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';

@@ -21,13 +21,25 @@ import 'feedback.dart';
 /// whatever played before, and a video started on a card carries on full
 /// screen.
 final class MediaDeck {
-  MediaDeck() : player = mk.Player();
+  MediaDeck() : player = mk.Player() {
+    // the first moment past the start: the picture is on screen
+    _position = player.stream.position.listen((at) {
+      if (at > Duration.zero && loading.value == null && current.value != null) framed.value = true;
+    });
+  }
+
+  late final StreamSubscription<Duration> _position;
 
   /// media_kit's player. Its libmpv setup (no Lua scripts, stereo output)
   /// lives in the patched copy: third_party/media_kit/CHIT.md.
   final mk.Player player;
   final current = ValueNotifier<String?>(null);
   final loading = ValueNotifier<double?>(null);
+
+  /// Whether the current video has shown a frame yet. Until then its views
+  /// keep the poster up: the player is black (or still holds the last
+  /// video's frame) between opening a file and drawing it.
+  final framed = ValueNotifier(false);
 
   /// The picture, made the first time a video plays.
   VideoController get video => _video ??= VideoController(player);
@@ -93,6 +105,7 @@ final class MediaDeck {
     // what played before stops now, not when the new one has arrived
     if (player.state.playing) unawaited(player.pause());
     current.value = a.id;
+    framed.value = false;
     loading.value = 0;
     try {
       final String source;
@@ -139,13 +152,16 @@ final class MediaDeck {
     _turn++;
     current.value = null;
     loading.value = null;
+    framed.value = false;
     await player.stop();
   }
 
   void dispose() {
+    unawaited(_position.cancel());
     unawaited(player.dispose());
     current.dispose();
     loading.dispose();
+    framed.dispose();
     stage.dispose();
   }
 }

@@ -123,7 +123,8 @@ class InlineVideo extends ConsumerStatefulWidget {
   /// a wide film so neither ends up a sliver.
   static double aspectOf(Attachment a, {int? playerWidth, int? playerHeight}) {
     final known =
-        a.aspect ?? (playerWidth != null && playerHeight != null && playerHeight > 0 ? playerWidth / playerHeight : null);
+        a.aspect ??
+        (playerWidth != null && playerHeight != null && playerHeight > 0 ? playerWidth / playerHeight : null);
     return (known ?? 16 / 9).clamp(9 / 21, 21 / 9);
   }
 
@@ -181,18 +182,56 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
             Widget posterImage() => Center(
               child: AspectRatio(
                 aspectRatio: aspect,
-                child: AttachmentImage(a, poster: true, thumb: '1080x0', width: double.infinity, height: double.infinity),
+                child: AttachmentImage(
+                  a,
+                  poster: true,
+                  thumb: '1080x0',
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
               ),
             );
             // the picture where it was last asked for; any other view of
-            // it (the card under a detail pane) keeps its poster
+            // it (the card under a detail pane) keeps its poster. The poster
+            // is one layer throughout, kept (by its key) from the still tile
+            // into playback, so starting never redraws it from nothing; it
+            // fades off once the picture is on screen.
             return SizedBox(
               height: height,
               child: ValueListenableBuilder(
                 valueListenable: deck.stage,
-                builder: (context, stage, _) => mine && stage == widget.place
-                    ? _playing(context, deck, playing, posterImage)
-                    : _idle(context, poster, posterImage, length, height),
+                builder: (context, stage, _) {
+                  final here = mine && stage == widget.place;
+                  return ColoredBox(
+                    color: poster || here ? Colors.black : Theme.of(context).colorScheme.surfaceContainerHighest,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (here)
+                          GestureDetector(
+                            key: const ValueKey('video'),
+                            onTap: () => togglePlayback(ref, a),
+                            child: Video(controller: deck.video, controls: NoVideoControls, fill: Colors.black),
+                          ),
+                        if (poster)
+                          ListenableBuilder(
+                            key: const ValueKey('poster'),
+                            listenable: Listenable.merge([deck.loading, deck.framed]),
+                            builder: (context, child) => IgnorePointer(
+                              child: AnimatedOpacity(
+                                opacity: !here || deck.loading.value != null || !deck.framed.value ? 1 : 0,
+                                duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Durations.short4,
+                                curve: Easing.standard,
+                                child: child,
+                              ),
+                            ),
+                            child: posterImage(),
+                          ),
+                        here ? _playing(context, deck, playing) : _idle(context, poster, length, height),
+                      ],
+                    ),
+                  );
+                },
               ),
             );
           },
@@ -205,7 +244,7 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
   /// surface tone when there is none (which reads as a tile on any
   /// background). The button in the room above the caption, never under
   /// it; on a tile too short for both at full size, the button steps down.
-  Widget _idle(BuildContext context, bool poster, Widget Function() posterImage, String? length, double height) {
+  Widget _idle(BuildContext context, bool poster, String? length, double height) {
     final a = widget.attachment;
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -227,130 +266,116 @@ class _InlineVideoState extends ConsumerState<InlineVideo> {
           ),
           if (length != null) ...[
             const SizedBox(width: 8),
-            Text(length, style: text.labelMedium?.copyWith(color: ink, fontFeatures: const [FontFeature.tabularFigures()])),
+            Text(
+              length,
+              style: text.labelMedium?.copyWith(color: ink, fontFeatures: const [FontFeature.tabularFigures()]),
+            ),
           ],
           if (a.pending) ...[const SizedBox(width: 8), UploadMark(a, size: 16, onImage: poster)],
         ],
       ),
     );
-    return ColoredBox(
-      color: poster ? Colors.black : scheme.surfaceContainerHighest,
-      child: Stack(
-        fit: StackFit.expand,
+    return KeyedSubtree(
+      key: const ValueKey('idle'),
+      child: Column(
         children: [
-          if (poster) posterImage(),
-          Column(
-            children: [
-              Expanded(
-                child: Center(
-                  child: IconButton.filled(
-                    tooltip: 'Play ${a.name}',
-                    style: height < 104 ? iconButtonSize(40, 24) : iconButtonSize(56, 24),
-                    onPressed: _start,
-                    icon: const Icon(Icons.play_arrow_rounded),
-                  ),
+          Expanded(
+            child: Center(
+              child: IconButton.filled(
+                tooltip: 'Play ${a.name}',
+                style: height < 104 ? iconButtonSize(40, 24) : iconButtonSize(56, 24),
+                onPressed: _start,
+                icon: const Icon(Icons.play_arrow_rounded),
+              ),
+            ),
+          ),
+          if (poster)
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0x99000000)],
                 ),
               ),
-              if (poster)
-                DecoratedBox(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x00000000), Color(0x99000000)],
-                    ),
-                  ),
-                  child: caption,
-                )
-              else
-                caption,
-            ],
-          ),
+              child: caption,
+            )
+          else
+            caption,
         ],
       ),
     );
   }
 
-  /// On the player: the picture, with the poster held over it while the
-  /// file is fetched.
-  Widget _playing(BuildContext context, MediaDeck deck, bool playing, Widget Function() posterImage) {
+  /// On the player: what sits over the picture (and the poster, while
+  /// the file is fetched): loading, the play button while paused, full
+  /// screen, and the progress line.
+  Widget _playing(BuildContext context, MediaDeck deck, bool playing) {
     final a = widget.attachment;
-    return ColoredBox(
-      color: Colors.black,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          GestureDetector(
-            onTap: () => togglePlayback(ref, a),
-            child: Video(controller: deck.video, controls: NoVideoControls, fill: Colors.black),
+    return Stack(
+      key: const ValueKey('playing'),
+      fit: StackFit.expand,
+      children: [
+        // while it is fetched, the loading indicator where the play
+        // button was: a play button there reads as a missed tap, and has
+        // nothing to play yet
+        ValueListenableBuilder(
+          valueListenable: deck.loading,
+          builder: (context, loading, _) => loading != null
+              ? const IgnorePointer(child: Center(child: LoadingIndicator(contained: true)))
+              : playing
+              ? const SizedBox.shrink()
+              : Center(
+                  child: IconButton.filled(
+                    tooltip: 'Play',
+                    style: iconButtonSize(56, 24),
+                    onPressed: () => togglePlayback(ref, a),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                  ),
+                ),
+        ),
+        // bottom end, clear of the card's selection check, on a scrim
+        // so it shows over any picture
+        Positioned(
+          right: 4,
+          bottom: 8,
+          child: IconButton(
+            tooltip: 'Full screen',
+            style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+            onPressed: () => openAttachment(context, a),
+            icon: const Icon(Icons.fullscreen),
           ),
-          // while it is fetched, the poster, and the loading indicator
-          // where the play button was: a play button there reads as a
-          // missed tap, and has nothing to play yet
-          ValueListenableBuilder(
-            valueListenable: deck.loading,
-            builder: (context, loading, _) => loading != null
-                ? Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (a.poster.isNotEmpty) posterImage(),
-                      const Center(child: LoadingIndicator(contained: true)),
-                    ],
+        ),
+        // white on the picture: the scheme's primary is black on the
+        // web's light theme, and would vanish on a dark frame
+        ValueListenableBuilder(
+          valueListenable: deck.loading,
+          builder: (context, loading, _) => Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: loading != null
+                ? LinearProgressIndicator(
+                    value: loading == 0 ? null : loading,
+                    minHeight: 4,
+                    color: Colors.white,
+                    backgroundColor: Colors.white24,
                   )
-                : playing
-                ? const SizedBox.shrink()
-                : Center(
-                    child: IconButton.filled(
-                      tooltip: 'Play',
-                      style: iconButtonSize(56, 24),
-                      onPressed: () => togglePlayback(ref, a),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                    ),
+                : _Progress(
+                    player: deck.player,
+                    builder: (context, at, total) {
+                      final ms = total.inMilliseconds;
+                      return LinearProgressIndicator(
+                        value: ms == 0 ? 0 : (at.inMilliseconds / ms).clamp(0.0, 1.0),
+                        minHeight: 4,
+                        color: Colors.white,
+                        backgroundColor: Colors.white24,
+                      );
+                    },
                   ),
           ),
-          // bottom end, clear of the card's selection check, on a scrim
-          // so it shows over any picture
-          Positioned(
-            right: 4,
-            bottom: 8,
-            child: IconButton(
-              tooltip: 'Full screen',
-              style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
-              onPressed: () => openAttachment(context, a),
-              icon: const Icon(Icons.fullscreen),
-            ),
-          ),
-          // white on the picture: the scheme's primary is black on the
-          // web's light theme, and would vanish on a dark frame
-          ValueListenableBuilder(
-            valueListenable: deck.loading,
-            builder: (context, loading, _) => Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: loading != null
-                  ? LinearProgressIndicator(
-                      value: loading == 0 ? null : loading,
-                      minHeight: 4,
-                      color: Colors.white,
-                      backgroundColor: Colors.white24,
-                    )
-                  : _Progress(
-                      player: deck.player,
-                      builder: (context, at, total) {
-                        final ms = total.inMilliseconds;
-                        return LinearProgressIndicator(
-                          value: ms == 0 ? 0 : (at.inMilliseconds / ms).clamp(0.0, 1.0),
-                          minHeight: 4,
-                          color: Colors.white,
-                          backgroundColor: Colors.white24,
-                        );
-                      },
-                    ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -442,6 +467,20 @@ class _VideoViewState extends ConsumerState<VideoView> {
               fit: StackFit.expand,
               children: [
                 if (mine) Video(controller: deck.video, controls: NoVideoControls, fill: Colors.black),
+                // the poster until the picture is on screen, not black
+                if (a.poster.isNotEmpty)
+                  ListenableBuilder(
+                    listenable: Listenable.merge([deck.loading, deck.framed]),
+                    builder: (context, child) => IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: !mine || deck.loading.value != null || !deck.framed.value ? 1 : 0,
+                        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Durations.short4,
+                        curve: Easing.standard,
+                        child: child,
+                      ),
+                    ),
+                    child: AttachmentImage(a, poster: true, thumb: '1080x0', fit: BoxFit.contain),
+                  ),
                 IgnorePointer(
                   ignoring: !_shown,
                   child: AnimatedOpacity(
