@@ -187,6 +187,14 @@ func (w *Describer) Describe(c protocol.Change) string {
 				return fmt.Sprintf("%s edited %s", who, t)
 			case "color":
 				return fmt.Sprintf("%s colored %s %s", who, t, str())
+			case "sensitive":
+				if c.By == "" {
+					return ""
+				}
+				if protocol.IsSensitive(str()) {
+					return fmt.Sprintf("%s marked %s sensitive", who, t)
+				}
+				return fmt.Sprintf("%s cleared sensitive on %s", who, t)
 			case "trashed":
 				if str() == "" {
 					return fmt.Sprintf("%s restored %s", who, t)

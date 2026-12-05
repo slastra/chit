@@ -50,3 +50,37 @@ func TestSentencesMatchTheGolden(t *testing.T) {
 		t.Fatalf("sentences changed; got\n%s", out)
 	}
 }
+
+func TestDescribeSensitive(t *testing.T) {
+	snap := &protocol.Snapshot{
+		Notes: []protocol.Note{{ID: "note00000000001", Title: "House Wi-Fi"}},
+	}
+	w := New(snap, map[string]string{"u1": "Shaun", "u2": "Angelica"}, "u1")
+
+	cases := []struct {
+		name string
+		c    protocol.Change
+		want string
+	}{
+		{
+			name: "human lock",
+			c:    protocol.Change{Kind: protocol.KindSet, Collection: protocol.Notes, Record: "note00000000001", Field: "sensitive", Value: json.RawMessage(`"user"`), By: "u2"},
+			want: "Angelica marked House Wi-Fi sensitive",
+		},
+		{
+			name: "owner clear",
+			c:    protocol.Change{Kind: protocol.KindSet, Collection: protocol.Notes, Record: "note00000000001", Field: "sensitive", Value: json.RawMessage(`"off"`), By: "u1"},
+			want: "You cleared sensitive on House Wi-Fi",
+		},
+		{
+			name: "silent server auto flag",
+			c:    protocol.Change{Kind: protocol.KindSet, Collection: protocol.Notes, Record: "note00000000001", Field: "sensitive", Value: json.RawMessage(`"auto"`), By: ""},
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		if got := w.Describe(tc.c); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

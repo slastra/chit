@@ -153,6 +153,7 @@ class _NoteCardState extends ConsumerState<NoteCard> {
     final showDone = note.isList && done > 0 && !allDone; // the list says it when all are done
     final labels = view.labels;
     final hasFooter =
+        note.isSensitive ||
         (link != null && preview == null) ||
         reminderAt != null ||
         labels.isNotEmpty ||
@@ -278,6 +279,13 @@ class _NoteCardState extends ConsumerState<NoteCard> {
                                 runSpacing: 8,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
+                                  if (note.isSensitive)
+                                    _Mark(
+                                      icon: Icons.lock_outline,
+                                      label: 'Sensitive',
+                                      ink: faint,
+                                      tooltip: 'Excluded from AI & media reading',
+                                    ),
                                   if (link != null && preview == null)
                                     _Mark(
                                       icon: Icons.link,

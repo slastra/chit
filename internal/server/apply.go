@@ -43,12 +43,13 @@ type field struct {
 
 var specs = map[string]map[string]field{
 	protocol.Notes: {
-		"kind":    {kind: kText},
-		"title":   {kind: kText, merge: true},
-		"body":    {kind: kText, merge: true},
-		"color":   {kind: kText},
-		"trashed": {kind: kDate, ownerOnly: true},
-		"deleted": {kind: kBool, ownerOnly: true},
+		"kind":      {kind: kText},
+		"title":     {kind: kText, merge: true},
+		"body":      {kind: kText, merge: true},
+		"color":     {kind: kText},
+		"sensitive": {kind: kText},
+		"trashed":   {kind: kDate, ownerOnly: true},
+		"deleted":   {kind: kBool, ownerOnly: true},
 	},
 	protocol.Items: {
 		"note":    {kind: kText, create: true},
@@ -286,6 +287,22 @@ func applyGroup(tx core.App, me *core.Record, device string, ops []protocol.Op, 
 			if k, _ := values[i].(string); len(k) > 64 || (k != "" && !order.Valid(k)) ||
 				(k == "" && g.collection == protocol.Items) {
 				results[i].Error = "order must be a valid order key"
+				continue
+			}
+		}
+		if g.collection == protocol.Notes && op.Field == "sensitive" {
+			v, _ := values[i].(string)
+			switch v {
+			case protocol.SensitiveUser:
+				// Owner and editors may lock a note as sensitive.
+			case protocol.SensitiveNone, protocol.SensitiveOff:
+				// Clearing or overriding sensitive is a privacy downgrade: owner only.
+				if !created && acc != isOwner {
+					results[i].Error = "only the owner can clear sensitive"
+					continue
+				}
+			default:
+				results[i].Error = `sensitive must be "", "user", or "off"`
 				continue
 			}
 		}

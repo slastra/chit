@@ -31,4 +31,65 @@ void main() {
     }
     expect(got, hasLength(want.length));
   });
+
+  test('sensitive field sentences match Go describer', () {
+    final d = Describer(
+      notes: [
+        Note({'id': 'note00000000001', 'title': 'House Wi-Fi', 'sensitive': 'auto'}),
+      ],
+      items: const [],
+      members: const [],
+      attachments: const [],
+      names: const {'u1': 'Shaun', 'u2': 'Angelica'},
+      me: 'u1',
+    );
+    expect(
+      d.describe(
+        const Change(
+          seq: 1,
+          kind: ChangeKind.set,
+          collection: Collections.notes,
+          record: 'note00000000001',
+          field: 'sensitive',
+          value: 'user',
+          by: 'u2',
+        ),
+      ),
+      'Angelica marked House Wi-Fi sensitive',
+    );
+    expect(
+      d.describe(
+        const Change(
+          seq: 2,
+          kind: ChangeKind.set,
+          collection: Collections.notes,
+          record: 'note00000000001',
+          field: 'sensitive',
+          value: 'off',
+          by: 'u1',
+        ),
+      ),
+      'You cleared sensitive on House Wi-Fi',
+    );
+    expect(
+      d.describe(
+        const Change(
+          seq: 3,
+          kind: ChangeKind.set,
+          collection: Collections.notes,
+          record: 'note00000000001',
+          field: 'sensitive',
+          value: 'auto',
+          by: '',
+        ),
+      ),
+      '',
+    );
+    final locked = Note({'id': 'n1', 'sensitive': 'auto'});
+    expect(locked.isSensitive, isTrue);
+    expect(locked.isAutoSensitive, isTrue);
+    final unlocked = Note({'id': 'n2', 'sensitive': 'off'});
+    expect(unlocked.isSensitive, isFalse);
+    expect(unlocked.isAutoSensitive, isFalse);
+  });
 }

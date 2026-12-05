@@ -136,6 +136,9 @@ final class Describer {
                 return '$w edited $t';
               case 'color':
                 return '$w colored $t ${str()}';
+              case 'sensitive':
+                if (c.by.isEmpty) return '';
+                return SensitiveState.isLocked(str()) ? '$w marked $t sensitive' : '$w cleared sensitive on $t';
               case 'trashed':
                 return str().isEmpty ? '$w restored $t' : '$w moved $t to the trash';
               case 'deleted':

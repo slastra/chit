@@ -122,6 +122,20 @@ final class Person {
   Json toJson() => {'id': id, 'name': name, 'email': email};
 }
 
+/// Sensitive lock values on [Note.sensitive]. Any active lock keeps the note
+/// and its attachments off external AI models, embeddings, link fetches and
+/// MCP while leaving the note's own words searchable locally.
+abstract final class SensitiveState {
+  static const none = '';
+  static const user = 'user';
+  static const auto = 'auto';
+  static const ai = 'ai';
+  static const off = 'off';
+
+  static bool isLocked(String v) => v == user || v == auto || v == ai;
+  static bool isAutomatic(String v) => v == auto || v == ai;
+}
+
 /// Records as the replica keeps them: their wire JSON. These typed views
 /// read that JSON; the replica merges the maps field by field. A view is
 /// made fresh from a stored row and never changed, so what is costly to
@@ -137,6 +151,9 @@ final class Note {
   String get title => json['title'] as String? ?? '';
   String get body => json['body'] as String? ?? '';
   String get color => json['color'] as String? ?? '';
+  String get sensitive => json['sensitive'] as String? ?? '';
+  bool get isSensitive => SensitiveState.isLocked(sensitive);
+  bool get isAutoSensitive => SensitiveState.isAutomatic(sensitive);
   String get trashed => json['trashed'] as String? ?? '';
   bool get deleted => json['deleted'] == true;
   String get created => json['created'] as String? ?? '';

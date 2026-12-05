@@ -223,3 +223,29 @@ func TestSearchSkipsEditsWithoutWords(t *testing.T) {
 		t.Fatalf("noon = %v", got)
 	}
 }
+
+// A note with a secret in it is queued for the scan by the edit itself,
+// locked by the scan, and still found by its own words: the keyword index
+// never leaves the server.
+func TestSensitiveNoteIsQueuedLockedAndStillFound(t *testing.T) {
+	e := newEnv(t)
+	shaun := e.device(e.user("shaun"), "desk")
+	note := shaun.newNote("Wifi", "password: K9!mPx2qL")
+
+	var jobs int
+	err := e.app.DB().NewQuery("SELECT count(*) FROM chit_jobs WHERE kind = 'index' AND target_id = {:n}").
+		Bind(map[string]any{"n": note}).Row(&jobs)
+	if err != nil || jobs != 1 {
+		t.Fatalf("an edit should queue one scan for its note: %d, %v", jobs, err)
+	}
+	if err := scanAndGuardNote(e.app, nil, note); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := e.app.FindRecordById(protocol.Notes, note)
+	if err != nil || rec.GetString("sensitive") != protocol.SensitiveAuto {
+		t.Fatalf("sensitive = %q, %v, want auto", rec.GetString("sensitive"), err)
+	}
+	if got := shaun.found("wifi"); len(got) != 1 || got[0] != note {
+		t.Fatalf("a sensitive note should still be found by its words: %v", got)
+	}
+}

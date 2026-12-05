@@ -2,6 +2,7 @@ package server
 
 import (
 	"sort"
+	"time"
 
 	"github.com/pocketbase/pocketbase/core"
 
@@ -15,7 +16,12 @@ import (
 //
 // It is not called for what is each person's own (pins, labels, reminders).
 func noteTouched(tx core.App, noteID string) error {
-	return search.Reindex(tx, noteID)
+	if err := search.Reindex(tx, noteID); err != nil {
+		return err
+	}
+	// the secret scan, and later what reads the note's links and files,
+	// wait for the editing to settle
+	return enqueueNoteEnrich(tx, noteID, time.Now())
 }
 
 // touched collects the notes one transaction changed, so each is handled
