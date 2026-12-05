@@ -295,9 +295,11 @@ func (l *library) snippet(id string, matches []protocol.SearchMatch) string {
 		return "sensitive"
 	}
 	body := strings.TrimSpace(n.Body)
-	if n.Title == "" {
-		// the title line shows the body's first line already
-		_, body, _ = strings.Cut(body, "\n")
+	// the title line shows the body's first line already, when there's no
+	// title or the body opens by repeating it (a heading, say)
+	first, rest, _ := strings.Cut(body, "\n")
+	if n.Title == "" || strings.EqualFold(oneLine(plainText(first)), oneLine(n.Title)) {
+		body = rest
 	}
 	return oneLine(plainText(body))
 }

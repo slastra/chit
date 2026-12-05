@@ -357,3 +357,16 @@ func TestSnippetsLeaveOutMarkdown(t *testing.T) {
 		t.Fatalf("a server snippet = %q", got)
 	}
 }
+
+func TestSnippetSkipsATitleTheBodyRepeats(t *testing.T) {
+	l := newLibrary(&protocol.Snapshot{Notes: []protocol.Note{
+		{ID: "a", Title: "Grandma's lasagna", Body: "# Grandma's lasagna\nBake at 375°F"},
+		{ID: "b", Title: "Vet", Body: "Happy Paws"},
+	}})
+	if got := l.snippet("a", nil); got != "Bake at 375°F" {
+		t.Errorf("snippet = %q", got)
+	}
+	if got := l.snippet("b", nil); got != "Happy Paws" {
+		t.Errorf("snippet = %q", got)
+	}
+}

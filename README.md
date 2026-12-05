@@ -9,12 +9,15 @@ Self-hosted notes and shared checklists for the desktop, phone, and web.
 chit is a notes app for a household. A single Go server holds the accounts and the sync
 log. Every device keeps its own copy and works offline, then catches up over a server-sent
 event stream. The app is Flutter, built for Linux, Android and the web (the server serves
-the web build at its root). The terminal has the `chit` CLI and `chitd`, a small daemon
-built for [lastshell](https://github.com/slastra/lastshell).
+the web build at its root). The terminal has the `chit` CLI, with a full-screen interface
+that draws pictures in Kitty, and `chitd`, a small daemon built for
+[lastshell](https://github.com/slastra/lastshell). A Firefox extension saves what you
+right-click.
 
-**Status:** in daily use. The server, the CLI, `chitd`, and the app on Linux, Android and
-the web work end to end: notes, lists, labels, reminders, sharing, attachments and a live
-change feed. A Wear OS app is not built.
+**Status:** in daily use. The server, the CLI and its terminal interface, `chitd`, the
+Firefox extension, and the app on Linux, Android and the web work end to end: notes,
+lists, labels, reminders, sharing, attachments, search and a live change feed. A Wear OS
+app is not built.
 
 ## Features
 
@@ -28,11 +31,19 @@ change feed. A Wear OS app is not built.
 - Search across every note you can see: by its words, with endings folded and half-typed
   words understood, and (when the server has an embedding model) by what it is about.
   Offline, each device searches its own copy and says so
+- With an OpenRouter key, the server reads photos, drawings and videos (the words in them,
+  what they show, what is said) so search finds them too, and suggests a label for each
+  new note. Label suggestions can be turned off, for the server or for each person
+- Sensitive notes: lock a note and nothing in it is sent to any model. A scanner on the
+  server locks notes that hold passwords, keys or card numbers by itself
 - Sharing per note with other accounts on the server, as editor or viewer
 - Offline-first: every device keeps a replica and merges by field
 - Reminders scheduled on each device, with no push service in the middle
 - Material 3 Expressive throughout: the board, a detail pane on wide windows, a media
   player, and the desktop's own colors when a theme file says so
+- A terminal interface, `chit tui`, with pictures, drawings and video posters drawn inline
+  in Kitty
+- A Firefox extension: right-click a selection, an image, a video or the page to save it
 - Invite-only accounts, managed from PocketBase's admin UI
 
 ## Install
@@ -89,15 +100,31 @@ chit tui                                 # browse, search and edit in the termin
 chit watch                               # live changes, Ctrl-C to stop
 ```
 
-`chit tui` shows your notes beside the open one: `/` searches as you type, `e` edits a note
-in `$VISUAL`, `$EDITOR` or `nvim` (a list as `- [ ]` lines), and `space` checks an item. It
-goes through chitd when it runs, so it works offline and updates live. In Kitty it draws
-pictures, drawings and video posters inline, and its colors come from the terminal's
-palette, with the accent from the desktop theme file below.
-
 Notes, items and people are found by name: an exact match first, then a prefix, then a
 substring. When several match, chit lists them with their ids. Every command takes
 `--json`. Piped input works too: `printf 'socks\nshirts\n' | chit add packing`.
+
+### The terminal interface
+
+![chit tui in Kitty: the board with a trip note open, its photo drawn inline](docs/store/tui-board.png)
+
+`chit tui` shows your notes beside the open one, with shelves and labels as tabs along the
+top. `/` searches as you type: this device's matches come at once, and the server's join
+when you pause, including notes found only by what they are about.
+
+![Searching "pet doctor" finds the vet note by its meaning, with the dog's photo](docs/store/tui-search.png)
+
+- `e` opens a note in `$VISUAL`, `$EDITOR` or `nvim`, a list as `- [ ]` lines. Only what
+  changed is saved, and an edit made while someone else edits the same note merges with
+  theirs.
+- `space` checks an item, `a` adds items, and `p`, `A`, `d`, `L`, `r` and `s` pin,
+  archive, trash, label, remind and lock. `?` lists every key.
+- It goes through chitd when that runs, so it works offline and updates live.
+- In Kitty, pictures, drawings and video posters are drawn inline, and notes with pictures
+  show a thumbnail in the list. Links are clickable.
+- Colors come from the terminal's palette, and the accent from the desktop theme file
+  below. Icons come from a Nerd Font when Kitty's font is one (`CHIT_ICONS=nerd` or
+  `plain` to choose).
 
 ### The app
 
