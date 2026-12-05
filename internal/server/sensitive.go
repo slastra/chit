@@ -13,39 +13,26 @@ import (
 
 // purgeDerivedEnrichment clears server-side derived link and media text on a
 // note and its attachments so a newly locked sensitive note retains only its
-// own words in the local keyword index.
+// own words in the local keyword index. Raw SQL leaves PocketBase's autodate
+// "updated" column untouched.
 func purgeDerivedEnrichment(tx core.App, noteID string) error {
-	note, err := tx.FindRecordById(protocol.Notes, noteID)
-	if err != nil {
-		return nil
-	}
-	if note.GetString("link_text") != "" || note.GetString("enriched_hash") != "" || note.GetInt("enriched_v") != 0 {
-		note.Set("link_text", "")
-		note.Set("enriched_hash", "")
-		note.Set("enriched_at", "")
-		note.Set("enriched_v", 0)
-		if err := tx.Save(note); err != nil {
-			return err
-		}
-	}
-	atts, err := tx.FindRecordsByFilter(protocol.Attachments, "note = {:n}", "", 0, 0, dbx.Params{"n": noteID})
-	if err != nil {
+	if _, err := tx.DB().NewQuery(`
+		UPDATE notes
+		SET link_text = '', enriched_hash = '', enriched_at = '', enriched_v = 0
+		WHERE id = {:id}
+		  AND (link_text != '' OR enriched_hash != '' OR enriched_v != 0)
+	`).Bind(dbx.Params{"id": noteID}).Execute(); err != nil {
 		return err
 	}
-	for _, a := range atts {
-		if a.GetString("ocr") == "" && a.GetString("caption") == "" && a.GetString("transcript") == "" && a.GetInt("enriched_v") == 0 {
-			continue
-		}
-		a.Set("ocr", "")
-		a.Set("caption", "")
-		a.Set("transcript", "")
-		a.Set("enriched_at", "")
-		a.Set("enriched_v", 0)
-		if err := tx.Save(a); err != nil {
-			return err
-		}
+	if _, err := tx.DB().NewQuery(`
+		UPDATE attachments
+		SET ocr = '', caption = '', transcript = '', enriched_at = '', enriched_v = 0
+		WHERE note = {:n}
+		  AND (ocr != '' OR caption != '' OR transcript != '' OR enriched_v != 0)
+	`).Bind(dbx.Params{"n": noteID}).Execute(); err != nil {
+		return err
 	}
-	_, err = tx.DB().NewQuery("DELETE FROM chit_jobs WHERE target_id = {:id} AND leased_at = ''").
+	_, err := tx.DB().NewQuery("DELETE FROM chit_jobs WHERE target_id = {:id} AND leased_at = ''").
 		Bind(dbx.Params{"id": noteID}).Execute()
 	return err
 }

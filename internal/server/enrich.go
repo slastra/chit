@@ -203,17 +203,18 @@ func (r *enrichRuntime) handleIndex(ctx context.Context, j *enrich.Job) error {
 	} else if len(links) == 0 && (note.GetString("link_text") != "" || note.GetInt("enriched_v") < enrichVersion) {
 		// Plain note (or all links removed): clear any stale link_text and
 		// stamp enriched_v so the hourly backfill doesn't pick it up again.
+		// Raw SQL leaves PocketBase's autodate "updated" column untouched.
 		hadLinkText := note.GetString("link_text") != ""
 		if err := r.app.RunInTransaction(func(tx core.App) error {
-			n, err := tx.FindRecordById(protocol.Notes, j.TargetID)
-			if err != nil {
-				return nil
-			}
-			n.Set("link_text", "")
-			n.Set("enriched_hash", "")
-			n.Set("enriched_v", enrichVersion)
-			n.Set("enriched_at", types.NowDateTime())
-			if err := tx.Save(n); err != nil {
+			if _, err := tx.DB().NewQuery(`
+				UPDATE notes
+				SET link_text = '', enriched_hash = '', enriched_v = {:v}, enriched_at = {:at}
+				WHERE id = {:id}
+			`).Bind(dbx.Params{
+				"v":  enrichVersion,
+				"at": types.NowDateTime().String(),
+				"id": j.TargetID,
+			}).Execute(); err != nil {
 				return err
 			}
 			if hadLinkText {
@@ -284,11 +285,18 @@ func (r *enrichRuntime) handleLinks(ctx context.Context, j *enrich.Job) error {
 		if err != nil || n.GetBool("deleted") || !enrich.MayLeave(n) {
 			return nil
 		}
-		n.Set("link_text", linkText)
-		n.Set("enriched_hash", linkHash)
-		n.Set("enriched_v", enrichVersion)
-		n.Set("enriched_at", types.NowDateTime())
-		if err := tx.Save(n); err != nil {
+		// Raw SQL leaves PocketBase's autodate "updated" column untouched.
+		if _, err := tx.DB().NewQuery(`
+			UPDATE notes
+			SET link_text = {:lt}, enriched_hash = {:h}, enriched_v = {:v}, enriched_at = {:at}
+			WHERE id = {:id}
+		`).Bind(dbx.Params{
+			"lt": linkText,
+			"h":  linkHash,
+			"v":  enrichVersion,
+			"at": types.NowDateTime().String(),
+			"id": j.TargetID,
+		}).Execute(); err != nil {
 			return err
 		}
 		if err := search.Reindex(tx, j.TargetID); err != nil {
@@ -421,13 +429,20 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 		if err != nil || a.GetBool("deleted") {
 			return nil
 		}
-		a.Set("content_hash", contentHash)
-		a.Set("ocr", ocr)
-		a.Set("caption", caption)
-		a.Set("transcript", transcript)
-		a.Set("enriched_v", enrichVersion)
-		a.Set("enriched_at", types.NowDateTime())
-		if err := tx.Save(a); err != nil {
+		// Raw SQL leaves PocketBase's autodate "updated" column untouched.
+		if _, err := tx.DB().NewQuery(`
+			UPDATE attachments
+			SET content_hash = {:h}, ocr = {:ocr}, caption = {:cap}, transcript = {:tr}, enriched_v = {:v}, enriched_at = {:at}
+			WHERE id = {:id}
+		`).Bind(dbx.Params{
+			"h":   contentHash,
+			"ocr": ocr,
+			"cap": caption,
+			"tr":  transcript,
+			"v":   enrichVersion,
+			"at":  types.NowDateTime().String(),
+			"id":  att.Id,
+		}).Execute(); err != nil {
 			return err
 		}
 		if err := search.Reindex(tx, noteID); err != nil {

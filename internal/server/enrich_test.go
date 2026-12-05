@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 
 	"github.com/slastra/chit/internal/enrich"
@@ -307,8 +308,29 @@ func TestSlice2ReviewFixesLongTextOffOverrideAndBackfillTermination(t *testing.T
 	owner := e.user("shaun")
 	shaun := e.device(owner, "desk")
 
-	// 1. Plain note with no links gets enriched_v stamped so backfill finishes.
+	// 1. Plain note with no links gets enriched_v stamped so backfill finishes,
+	// without bumping the note's "updated" (Edited) timestamp.
 	plainID := shaun.newNote("Plain note", "No links here")
+	const origUpdated = "2025-01-01 00:00:00.000Z"
+	if _, err := e.app.DB().NewQuery("UPDATE notes SET updated = {:u} WHERE id = {:id}").
+		Bind(map[string]any{"u": origUpdated, "id": plainID}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.handleIndex(context.Background(), &enrich.Job{Kind: enrich.KindIndex, TargetID: plainID}); err != nil {
+		t.Fatal(err)
+	}
+	plainRec, _ := e.app.FindRecordById(protocol.Notes, plainID)
+	if got := plainRec.GetString("updated"); got != origUpdated {
+		t.Fatalf("handleIndex bumped note updated: got %q, want %q", got, origUpdated)
+	}
+	if err := e.app.RunInTransaction(func(tx core.App) error { return purgeDerivedEnrichment(tx, plainID) }); err != nil {
+		t.Fatal(err)
+	}
+	plainRec, _ = e.app.FindRecordById(protocol.Notes, plainID)
+	if got := plainRec.GetString("updated"); got != origUpdated {
+		t.Fatalf("purgeDerivedEnrichment bumped note updated: got %q, want %q", got, origUpdated)
+	}
+	// Re-stamp enriched_v so backfill termination check runs on plainID.
 	if err := rt.handleIndex(context.Background(), &enrich.Job{Kind: enrich.KindIndex, TargetID: plainID}); err != nil {
 		t.Fatal(err)
 	}
