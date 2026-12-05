@@ -22,8 +22,9 @@ APP = Path(__file__).resolve().parents[2] / 'app'
 FONT = '/usr/share/fonts/TTF/MartianGrotesk-VFVF.ttf'
 
 # chit's brand pair (tool/brand.py): primary container and its text
-GREEN, INK = '#c8ef9d', '#314f0f'
-PAPER = '#f4f8ec'
+# chit's blue (its seed, #4F7CAC, as Material's tonal-spot tones)
+GREEN, INK = '#d1e4ff', '#1a3f66'
+PAPER = '#f0f4fb'
 
 
 def font(size, style='Std Md'):
@@ -63,7 +64,7 @@ def phone(raw, height, crop_to=None):
     bezel = max(10, w // 45)
     r = w // 11
     body = Image.new('RGBA', (w + bezel * 2, height + bezel * 2), (0, 0, 0, 0))
-    ImageDraw.Draw(body).rounded_rectangle([0, 0, body.width - 1, body.height - 1], r + bezel, fill='#1d2117')
+    ImageDraw.Draw(body).rounded_rectangle([0, 0, body.width - 1, body.height - 1], r + bezel, fill='#191c20')
     body.alpha_composite(rounded(img, r), (bezel, bezel))
     return body
 
@@ -101,7 +102,7 @@ def screenshot(i, raw, title, sub):
         y += 92
     y += 14
     for line in wrap(d, sub, body, W - 200):
-        d.text((W // 2, y), line, font=body, fill='#41542c', anchor='ma')
+        d.text((W // 2, y), line, font=body, fill='#3b4d63', anchor='ma')
         y += 54
     assert y <= 380, (raw, y)  # one title line, two lines under it
     top = 440  # every phone at the same height, whatever the caption
@@ -122,8 +123,8 @@ def feature():
     m = icon(132)
     g.alpha_composite(m, (64, 120))
     d.text((64, 276), 'chit', font=font(96, 'Std Bd'), fill=INK)
-    d.text((66, 396), 'Notes and lists for the', font=font(28, 'Std Rg'), fill='#41542c')
-    d.text((66, 432), 'people you live with', font=font(28, 'Std Rg'), fill='#41542c')
+    d.text((66, 396), 'Notes and lists for the', font=font(28, 'Std Rg'), fill='#3b4d63')
+    d.text((66, 432), 'people you live with', font=font(28, 'Std Rg'), fill='#3b4d63')
     # two phones, leaning in from the right, cut by the edge
     for raw, x, y, angle in [('raw-dark.png', 560, 60, 8), ('raw-board.png', 735, 30, -6)]:
         ph = phone(RAW / raw, 1000).rotate(angle, resample=Image.BICUBIC, expand=True)

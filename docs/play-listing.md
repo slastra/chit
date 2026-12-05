@@ -56,9 +56,21 @@ redo them after the UI changes:
 1. Start a throwaway `chit-server` on 127.0.0.1 with a superuser `admin@example.com` /
    `adminpass123`, and run `tool/store/seed.py http://127.0.0.1:PORT OUT` to stage a
    household's notes (every note type, a second person to share with).
-2. Run the Linux build in a headless sway at 1080x2400, scale 2.625 (a Pixel-sized phone),
-   signed in with `OUT/session.json`, and capture `raw-board`, `raw-list`, `raw-trip`,
-   `raw-paint`, `raw-player` and `raw-dark` with grim; then `raw-wide` at 2560x1600,
-   scale 2, with a note open in the pane. `OUT/angelica.json` posts presence for the
-   shared-list shots.
+2. Run the Linux build (`flutter build linux --release`) in a **nested** sway (a headless
+   one takes no pointer or keyboard input), with its own `XDG_DATA_HOME`,
+   `XDG_CONFIG_HOME` and `XDG_STATE_HOME`. Launch it once so it makes its database, then
+   sign it in by writing `server`, `token`, `user_json` and `device` from
+   `OUT/session.json` into the `meta` table of `$XDG_DATA_HOME/us.lastra.chit/chit.sqlite`.
+   Size the output with `swaymsg output WL-1 resolution 1080x2400 scale 2.625` (a
+   Pixel-sized phone; the config's size doesn't take) and drive it with `wlrctl` and
+   `wtype` (search is the quick way to a note). Capture `raw-board`, `raw-list`,
+   `raw-trip`, `raw-paint`, `raw-player` and `raw-dark` with grim, trimmed to 1080x2400;
+   then `raw-wide` at 2560x1600, scale 2 (restart the app after resizing), with a note
+   open in the pane. `{"brightness": "light"}` or `"dark"` in
+   `$XDG_CONFIG_HOME/chit/theme.json` sets the mode and the app recolors live.
+   `OUT/angelica.json` posts presence (`POST /api/chit/presence`) for the shared-list
+   shots. For the player, give the app `PULSE_SINK` set to a null sink
+   (`pactl load-module module-null-sink`), or the memo plays aloud. On Hyprland, a
+   runtime window rule for class `wlroots` (float, `no_focus`, `special:harness silent`)
+   keeps the nested window off screen.
 3. `tool/store/compose.py RAW_DIR docs/store` frames them.
