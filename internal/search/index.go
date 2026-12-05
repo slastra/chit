@@ -13,6 +13,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/slastra/chit/internal/enrich"
 	"github.com/slastra/chit/internal/protocol"
 )
 
@@ -44,8 +45,9 @@ func (d doc) hash() string {
 // a committed note. A deleted or unknown note loses its row. A note whose
 // words did not change (a color, a checkbox) costs one read and no write.
 //
-// A sensitive note is indexed like any other: its words never leave the
-// server here. What the server reads out of links and files comes from
+// A sensitive note's words are indexed like any other's: they never leave
+// the server here. Its vector, which was made by sending them out, is
+// dropped. What the server reads out of links and files comes from
 // columns the enrichment workers fill (attachments.ocr, caption, transcript,
 // notes.link_text) and is empty until they do.
 func Reindex(tx core.App, noteID string) error {
@@ -65,9 +67,18 @@ func Reindex(tx core.App, noteID string) error {
 		if !known {
 			return nil
 		}
-		return exec(tx,
-			"DELETE FROM notes_fts WHERE rowid = {:id}; DELETE FROM chit_search_docs WHERE id = {:id}",
-			dbx.Params{"id": row.ID})
+		return exec(tx, `
+			DELETE FROM notes_fts WHERE rowid = {:id};
+			DELETE FROM chit_search_docs WHERE id = {:id};
+			DELETE FROM notes_vec WHERE note_id = {:n}`,
+			dbx.Params{"id": row.ID, "n": noteID})
+	}
+	// a note that may no longer leave the server loses its vector here, in
+	// the transaction that locked it; its words stay in the keyword index
+	if known && !enrich.MayLeave(note) {
+		if err := dropVector(tx, noteID); err != nil {
+			return err
+		}
 	}
 
 	d, err := read(tx, note)

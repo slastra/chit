@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,7 +14,7 @@ import (
 
 func (d *device) search(q string) *protocol.SearchResponse {
 	d.env.t.Helper()
-	resp, err := searchFor(d.env.app, d.user.Id, q)
+	resp, err := d.env.broker().searchFor(context.Background(), d.env.app, d.user.Id, q)
 	if err != nil {
 		d.env.t.Fatal(err)
 	}
@@ -247,5 +250,234 @@ func TestSensitiveNoteIsQueuedLockedAndStillFound(t *testing.T) {
 	}
 	if got := shaun.found("wifi"); len(got) != 1 || got[0] != note {
 		t.Fatalf("a sensitive note should still be found by its words: %v", got)
+	}
+}
+
+// concepts is a stand-in for an embedding model: each group of words is one
+// direction, so texts that share a concept are near each other and texts
+// that share none are unrelated. It counts its calls and can be told to
+// fail.
+type concepts struct {
+	calls int
+	texts []string
+	err   error
+	wait  time.Duration
+}
+
+var conceptWords = [][]string{
+	{"vet", "veterinarian", "clinic", "dog", "puppy", "animal", "paws"},
+	{"groceries", "milk", "eggs", "food", "supermarket", "shopping"},
+	{"wifi", "router", "password", "network", "internet"},
+	{"car", "oil", "tires", "mechanic", "garage"},
+}
+
+func (c *concepts) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	c.calls++
+	c.texts = append(c.texts, texts...)
+	if c.wait > 0 {
+		select {
+		case <-time.After(c.wait):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if c.err != nil {
+		return nil, c.err
+	}
+	out := make([][]float32, len(texts))
+	for i, t := range texts {
+		v := make([]float32, search.Dims)
+		low := strings.ToLower(t)
+		for d, words := range conceptWords {
+			for _, w := range words {
+				if strings.Contains(low, w) {
+					v[d] = 1
+				}
+			}
+		}
+		v[100] = 0.05 // never the zero vector
+		out[i] = v
+	}
+	return out, nil
+}
+
+// embedAll does what the index job does for every note: embeds it.
+func (e *env) embedAll() {
+	e.t.Helper()
+	ids, err := search.NeedVectors(e.app)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, id := range ids {
+		if err := e.broker().embedNote(context.Background(), e.app, id); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+func (e *env) vectors() (n int) {
+	e.t.Helper()
+	if err := e.app.DB().NewQuery("SELECT count(*) FROM notes_vec").Row(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+func TestSearchByMeaning(t *testing.T) {
+	e := newEnv(t)
+	model := &concepts{}
+	e.broker().SetEmbedder(model)
+	shaun := e.device(e.user("shaun"), "desk")
+	vet := shaun.newNote("Happy Paws", "$185 for the checkup")
+	groceries, _ := shaun.newList("Saturday", "milk", "eggs")
+	car := shaun.newNote("Oil change", "every 5,000 miles")
+	e.embedAll()
+	if e.vectors() != 3 {
+		t.Fatalf("vectors = %d, want one per note", e.vectors())
+	}
+
+	// no word in common with the note, only the meaning
+	resp := shaun.search("veterinarian")
+	if resp.Mode != protocol.SearchHybrid || resp.Degraded || len(resp.Missing) != 0 {
+		t.Fatalf("answer = %+v, want a full hybrid one", resp)
+	}
+	if len(resp.Results) != 1 || resp.Results[0].Note != vet ||
+		!reflect.DeepEqual(sources(resp.Results[0]), []string{protocol.SourceSemantic}) {
+		t.Fatalf("veterinarian = %+v, want the vet note, by meaning only", resp.Results)
+	}
+	// unrelated notes stay out: nearest is not the same as near
+	if got := shaun.found("supermarket"); !reflect.DeepEqual(got, []string{groceries}) {
+		t.Fatalf("supermarket = %v", got)
+	}
+	// a note both rankings found comes first, and says both ways
+	shaun.newNote("Mechanic", "call about the tires")
+	e.embedAll()
+	r := shaun.search("oil").Results
+	if len(r) != 2 || r[0].Note != car ||
+		!reflect.DeepEqual(sources(r[0]), []string{protocol.SourceTitle, protocol.SourceSemantic}) {
+		t.Fatalf("oil = %+v, want the oil note first (by word and by meaning), then the mechanic", r)
+	}
+
+	// the same words again cost no second call
+	before := model.calls
+	shaun.search("Oil")
+	shaun.search("  oil ")
+	if model.calls != before {
+		t.Fatalf("a repeated query was embedded again: %d calls, was %d", model.calls, before)
+	}
+}
+
+func TestSearchByMeaningSeesOnlyWhatTheCallerCan(t *testing.T) {
+	e := newEnv(t)
+	e.broker().SetEmbedder(&concepts{})
+	shaun := e.device(e.user("shaun"), "desk")
+	eve := e.device(e.user("eve"), "laptop")
+	// eve holds one note among many of shaun's that are just as near
+	for i := 0; i < 60; i++ {
+		shaun.newNote("Dog", "puppy things")
+	}
+	hers := eve.newNote("Clinic", "animal checkup")
+	e.embedAll()
+	if got := eve.found("veterinarian"); !reflect.DeepEqual(got, []string{hers}) {
+		t.Fatalf("eve found %d notes (%v), want only her own", len(got), got)
+	}
+}
+
+func TestSearchDegradesToKeywords(t *testing.T) {
+	e := newEnv(t)
+	model := &concepts{}
+	e.broker().SetEmbedder(model)
+	shaun := e.device(e.user("shaun"), "desk")
+	vet := shaun.newNote("Vet", "clinic")
+	e.embedAll()
+
+	model.err = errors.New("no credit")
+	resp := shaun.search("clinic")
+	if resp.Mode != protocol.SearchLexical || !resp.Degraded || resp.DegradedReason != "embedding_unavailable" ||
+		!reflect.DeepEqual(resp.Missing, []string{protocol.SourceSemantic}) {
+		t.Fatalf("answer = %+v, want keywords only, degraded", resp)
+	}
+	if len(resp.Results) != 1 || resp.Results[0].Note != vet {
+		t.Fatalf("the keyword answer should still come: %+v", resp.Results)
+	}
+	// a failure is not remembered: the next search asks again
+	model.err = nil
+	if resp := shaun.search("clinic"); resp.Mode != protocol.SearchHybrid {
+		t.Fatalf("after the model came back: %+v", resp)
+	}
+}
+
+// What leaves the server: a clean note's words, once; never a sensitive
+// note's. Locking a note drops the vector it already had.
+func TestSensitiveNotesAreNeverEmbedded(t *testing.T) {
+	e := newEnv(t)
+	model := &concepts{}
+	e.broker().SetEmbedder(model)
+	shaun := e.device(e.user("shaun"), "desk")
+	clean := shaun.newNote("Vet", "clinic for the dog")
+	locked := shaun.newNote("Wifi", "password: K9!mPx2qL")
+	shaun.mustApply(op(protocol.Notes, locked, "sensitive", protocol.SensitiveUser, shaun.clock.Now()))
+	e.embedAll()
+	// asked directly, as a stale job would
+	if err := e.broker().embedNote(context.Background(), e.app, locked); err != nil {
+		t.Fatal(err)
+	}
+	for _, sent := range model.texts {
+		if strings.Contains(sent, "K9!mPx2qL") || strings.Contains(sent, "Wifi") {
+			t.Fatalf("a sensitive note's text was sent to the embedder: %q", sent)
+		}
+	}
+	if e.vectors() != 1 {
+		t.Fatalf("vectors = %d, want only the clean note's", e.vectors())
+	}
+	// unchanged words are not sent twice
+	calls := model.calls
+	if err := e.broker().embedNote(context.Background(), e.app, clean); err != nil || model.calls != calls {
+		t.Fatalf("a current vector was made again: %d calls, was %d, %v", model.calls, calls, err)
+	}
+
+	// locking the clean note takes its vector away, in the same transaction
+	shaun.mustApply(op(protocol.Notes, clean, "sensitive", protocol.SensitiveUser, shaun.clock.Now()))
+	if e.vectors() != 0 {
+		t.Fatalf("a locked note kept its vector")
+	}
+	// by meaning it is gone; by its own words it is still found
+	if got := shaun.found("veterinarian"); len(got) != 0 {
+		t.Fatalf("a locked note was found by meaning: %v", got)
+	}
+	if got := shaun.found("clinic"); !reflect.DeepEqual(got, []string{clean}) {
+		t.Fatalf("a locked note should still be found by its words: %v", got)
+	}
+	// unlocked by its owner, it is listed for embedding again
+	shaun.mustApply(op(protocol.Notes, clean, "sensitive", "", shaun.clock.Now()))
+	if ids, err := search.NeedVectors(e.app); err != nil || !reflect.DeepEqual(ids, []string{clean}) {
+		t.Fatalf("after unlocking, notes to embed = %v, %v", ids, err)
+	}
+}
+
+// A note edited or deleted keeps no stale vector.
+func TestVectorsFollowTheNote(t *testing.T) {
+	e := newEnv(t)
+	e.broker().SetEmbedder(&concepts{})
+	shaun := e.device(e.user("shaun"), "desk")
+	note := shaun.newNote("Errands", "milk and eggs")
+	e.embedAll()
+	if got := shaun.found("supermarket"); len(got) != 1 {
+		t.Fatalf("supermarket = %v", got)
+	}
+	// the edit queued the note's job; this is what the job does
+	shaun.mustApply(op(protocol.Notes, note, "body", "new tires", shaun.clock.Now()))
+	if err := e.broker().embedNote(context.Background(), e.app, note); err != nil {
+		t.Fatal(err)
+	}
+	if got := shaun.found("supermarket"); len(got) != 0 {
+		t.Fatalf("the old words' vector is still found: %v", got)
+	}
+	if got := shaun.found("mechanic"); len(got) != 1 {
+		t.Fatalf("mechanic = %v", got)
+	}
+	shaun.mustApply(op(protocol.Notes, note, "deleted", true, shaun.clock.Now()))
+	if e.vectors() != 0 {
+		t.Fatalf("a deleted note kept its vector")
 	}
 }

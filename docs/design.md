@@ -326,16 +326,32 @@ as a `SearchResponse`:
   op that changed a note, so it is never behind. An edit that changes no words (a color, a
   checkbox) writes nothing. Emptied, or built by an older version of the server, it is
   filled again when the server starts.
+- **By meaning too, when the server has an embedding model.** Each note that may leave
+  the server gets a vector (`notes_vec`, sqlite-vec), made from its words and what was
+  read out of its links and files, by the note's index job once the secret scan has
+  passed it. A query is embedded the same way (the server waits up to 1.5 seconds, and
+  remembers recent queries) and the notes nearest to it are found, no further than a set
+  distance, so a search doesn't end in a tail of unrelated notes. A match found this way
+  has the source `semantic` and no snippet. The two rankings are joined by reciprocal
+  rank fusion: a note scores 1/(60 + its place) in each ranking it is in.
+- **The caller's notes are picked before the nearest are ranked**, inside the vector
+  query. Ranking first and filtering after would leave someone who holds a small share of
+  the notes with nothing.
+- **A vector follows its note.** It is made again when the note's words change, and
+  dropped in the same transaction that deletes the note or marks it sensitive.
 - **`mode`** says who answered and how: `hybrid` (the server, by keyword and by meaning),
   `lexical` (the server, by keyword only) or `local` (the device's own copy; see below).
   **`degraded`** is true when the answer covers less than this server's search normally
   does, with `degraded_reason`, and **`missing`** lists the sources that were not searched.
-  A server that searches by keyword only answers `lexical` and is not degraded.
+  A server with no embedding model answers `lexical` and is not degraded. One that has a
+  model and couldn't reach it in time answers `lexical`, degraded, with the reason
+  `embedding_timeout` or `embedding_unavailable`.
 - **Offline, a client searches its own copy** (titles, bodies, items and label names) and
   presents that as the same shape: `mode: "local"`, `degraded: true`,
   `degraded_reason: "offline"`. The app says so where the results are shown.
-- **Sensitive notes are searched like any other.** Their words are already on the server,
-  and the keyword index never leaves it.
+- **A sensitive note is found by its own words, and only by them.** Its words are already
+  on the server and the keyword index never leaves it. It has no vector, because making
+  one means sending its text out.
 
 ## Sensitive notes
 

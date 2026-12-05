@@ -18,6 +18,15 @@ import (
 type env struct {
 	t   *testing.T
 	app *tests.TestApp
+	b   *Broker
+}
+
+// broker is the env's one broker, made when first asked for.
+func (e *env) broker() *Broker {
+	if e.b == nil {
+		e.b = NewBroker()
+	}
+	return e.b
 }
 
 func newEnv(t *testing.T) *env {

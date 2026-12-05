@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/pocketbase/pocketbase/core"
+
+	"github.com/slastra/chit/internal/search"
 )
 
 // pingEvery keeps proxies and mobile NAT from dropping an idle stream.
@@ -24,6 +26,9 @@ type Broker struct {
 
 	// who has which note open, for the streams of those who can see it
 	presence *presences
+
+	// search by keyword, and by meaning once SetEmbedder is called
+	search search.Searcher
 }
 
 func NewBroker() *Broker {

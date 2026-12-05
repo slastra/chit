@@ -1,19 +1,22 @@
 package server
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/slastra/chit/internal/enrich"
 	"github.com/slastra/chit/internal/protocol"
 	"github.com/slastra/chit/internal/search"
 )
 
 // handleSearch answers GET /api/chit/search?q=…: the caller's notes that
 // match, best first. See docs/design.md, Search.
-func handleSearch(e *core.RequestEvent) error {
-	resp, err := searchFor(e.App, e.Auth.Id, e.Request.URL.Query().Get("q"))
+func handleSearch(e *core.RequestEvent, b *Broker) error {
+	resp, err := b.searchFor(e.Request.Context(), e.App, e.Auth.Id, e.Request.URL.Query().Get("q"))
 	if err != nil {
 		return err
 	}
@@ -24,23 +27,31 @@ func handleSearch(e *core.RequestEvent) error {
 // when the query runs, with the feed's own rule (visibleNotes), and is
 // never stored in the index: someone who lost a note stops finding it at
 // once.
-func searchFor(app core.App, userID, q string) (*protocol.SearchResponse, error) {
-	results, err := search.Lexical(app, visibleNotes, dbx.Params{"me": userID}, q)
-	if err != nil {
-		return nil, err
+func (b *Broker) searchFor(ctx context.Context, app core.App, userID, q string) (*protocol.SearchResponse, error) {
+	return b.search.Search(ctx, app, visibleNotes, dbx.Params{"me": userID}, q)
+}
+
+// SetEmbedder turns on search by meaning: queries are embedded with emb,
+// and embedNote keeps a vector for every note that may leave the server.
+// Without one, search is by keyword. Call it before the server starts.
+func (b *Broker) SetEmbedder(emb enrich.Embedder) { b.search.Embedder = emb }
+
+// embedNote brings a note's vector up to date with its words, once the
+// note has passed the secret scan. It does nothing when search by meaning
+// is off. The index job calls it; it is the only path by which a note's
+// text reaches the embedder.
+func (b *Broker) embedNote(ctx context.Context, app core.App, noteID string) error {
+	if b.search.Embedder == nil {
+		return nil
 	}
-	// Keywords are all this server searches by so far, so a keyword answer
-	// is its full answer, not a degraded one.
-	return &protocol.SearchResponse{
-		Results: results,
-		Mode:    protocol.SearchLexical,
-		Missing: []string{protocol.SourceSemantic},
-	}, nil
+	return search.EmbedNote(ctx, app, b.search.Embedder, noteID)
 }
 
 // backfillSearch indexes what the index is missing: every note on the first
-// start with search, none after.
-func backfillSearch(app core.App) {
+// start with search, none after. With search by meaning on, notes without a
+// current vector are queued behind live edits, to be scanned and embedded a
+// few at a time.
+func backfillSearch(app core.App, b *Broker) {
 	n, err := search.Backfill(app)
 	if err != nil {
 		app.Logger().Warn("filling the search index", "error", err)
@@ -48,5 +59,23 @@ func backfillSearch(app core.App) {
 	}
 	if n > 0 {
 		app.Logger().Info("search index filled", "notes", n)
+	}
+	if b.search.Embedder == nil {
+		return
+	}
+	ids, err := search.NeedVectors(app)
+	if err != nil {
+		app.Logger().Warn("listing notes to embed", "error", err)
+		return
+	}
+	now := time.Now()
+	for _, id := range ids {
+		if err := enrich.EnqueueBackfill(app.DB(), enrich.KindIndex, id, now); err != nil {
+			app.Logger().Warn("queuing a note to embed", "note", id, "error", err)
+			return
+		}
+	}
+	if len(ids) > 0 {
+		app.Logger().Info("notes queued for embedding", "notes", len(ids))
 	}
 }
