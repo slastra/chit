@@ -23,7 +23,7 @@ Collections are defined in `migrations/`.
 
 | Collection | Shared or per user | Fields |
 |---|---|---|
-| `notes` | shared | owner, kind (`text`, `list`), title, body, color, trashed, deleted |
+| `notes` | shared | owner, kind (`text`, `list`), title, body, color, sensitive, trashed, deleted |
 | `items` | shared | note, text, checked, order, indent (0 or 1), deleted |
 | `note_members` | shared | note, user, role (`editor`, `viewer`) |
 | `note_state` | per user | note, user, pinned, archived, labels, reminder, reminder_done |
@@ -77,6 +77,7 @@ Writable collections and fields:
 | Collection | Fields | Who |
 |---|---|---|
 | `notes` | kind, title, body, color | owner, editors |
+| `notes` | sensitive (`"user"` to lock; `""` / `"off"` to clear) | owner, editors (lock); owner only (clear) |
 | `notes` | trashed, deleted | owner |
 | `items` | note (on create only), text, checked, order, indent, deleted | owner, editors |
 | `labels` | name, deleted | the label's user |
@@ -175,13 +176,15 @@ keeping the cursor in place, then sends the result with the new base.
 Who has a note open is kept in memory only, never in the log.
 
 - `POST /presence` with `{"note": "…", "editing": bool, "gone": bool}`: anyone who can
-  see the note. A device with a shared note open says so every 15 seconds and when it
+  see the note. A device with a note open says so every 15 seconds and when it
   starts typing; `gone` when it leaves. The server forgets a device 40 seconds after its
   last word and stops showing it as typing 8 seconds after its last keystroke.
-- The stream sends `event: presence` with `{"note", "user", "device", "editing", "gone"}`
+- For shared notes, the stream sends `event: presence` with `{"note", "user", "device", "editing", "gone"}`
   to everyone who can see the note, except the device it is about. It has no `id`, so
   it moves no cursor; a new stream gets everyone present first. Clients that do not
-  know the event ignore it.
+  know the event ignore it. Private-note presence is kept in memory only (never broadcast)
+  so the server knows when the last open editor closes and can pull pending enrichment
+  forward.
 
 ### Sharing
 
@@ -333,6 +336,25 @@ as a `SearchResponse`:
   `degraded_reason: "offline"`. The app says so where the results are shown.
 - **Sensitive notes are searched like any other.** Their words are already on the server,
   and the keyword index never leaves it.
+
+## Sensitive notes
+
+`sensitive` is a shared string field on `notes`: `""` (normal), `"user"` (marked by a
+person), `"auto"` (flagged by the server's local secret scanner), `"ai"` (flagged by a
+media model), or `"off"` (owner allowed enrichment after an automatic flag). Any value in
+`{"user", "auto", "ai"}` blocks everything that leaves the server (OpenRouter media models,
+embeddings, link-text aggregation, Jev, and MCP) and purges any derived OCR, caption,
+transcript, link text, or vector already stored. The note's own title, body, and checklist
+items stay in the server's local keyword index (matching offline search).
+
+Through `POST /ops`, the owner and editors may set `sensitive` to `"user"`, while only the
+owner may clear it to `""` or `"off"` (deliberately asymmetric: an editor who taps
+Sensitive by mistake asks the owner to clear it, rather than allowing an editor to
+downgrade a lock). Clients may not write `"auto"` or `"ai"`. When the server flags a note
+automatically, it stamps `sensitive` with the server clock and appends a `set` change with
+no author (`by: ""`) and no device (`device: ""`), so every replica receives it without
+triggering an edit notification. `chit ls` replaces a sensitive note's body snippet with
+`[sensitive]`.
 
 ## Notifications
 

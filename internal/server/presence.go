@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 )
@@ -34,16 +35,20 @@ type presence struct {
 	user           string
 	here, editing  time.Time // until when
 	editingWasSent bool
+	broadcast      bool // true for shared notes; false for server-only private-note tracking
 }
 
 type presenceKey struct{ note, device string }
 
 // presences holds every device's presence and tells the streams of changes.
+// Private notes are tracked in memory without broadcasting so the server knows
+// when the last editor closes a note (triggering enrichment pull-forward).
 type presences struct {
-	mu   sync.Mutex
-	now  func() time.Time
-	seen map[presenceKey]*presence
-	subs map[chan PresenceEvent]struct{}
+	mu        sync.Mutex
+	now       func() time.Time
+	seen      map[presenceKey]*presence
+	subs      map[chan PresenceEvent]struct{}
+	onAllGone func(noteID string)
 }
 
 func newPresences() *presences {
@@ -81,23 +86,47 @@ func (p *presences) publish(ev PresenceEvent) {
 	}
 }
 
+// hasObservers reports whether any device currently has note open. Called with p.mu held.
+func (p *presences) hasObservers(note string) bool {
+	for k := range p.seen {
+		if k.note == note {
+			return true
+		}
+	}
+	return false
+}
+
 // set records what a device said: here (and maybe editing), or gone.
-func (p *presences) set(note, user, device string, editing, gone bool) {
+// When broadcast is false (private note), nothing is published to streams.
+func (p *presences) set(note, user, device string, editing, gone, broadcast bool) {
+	var allGone func(string)
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	k := presenceKey{note, device}
 	if gone {
-		if _, ok := p.seen[k]; ok {
+		if cur, ok := p.seen[k]; ok {
 			delete(p.seen, k)
-			p.publish(PresenceEvent{Note: note, User: user, Device: device, Gone: true})
+			if cur.broadcast {
+				p.publish(PresenceEvent{Note: note, User: user, Device: device, Gone: true})
+			}
+			if !p.hasObservers(note) {
+				allGone = p.onAllGone
+			}
+		}
+		p.mu.Unlock()
+		if allGone != nil {
+			allGone(note)
 		}
 		return
 	}
 	now := p.now()
 	cur, ok := p.seen[k]
 	if !ok {
-		cur = &presence{user: user}
+		cur = &presence{user: user, broadcast: broadcast}
 		p.seen[k] = cur
+	} else if broadcast && !cur.broadcast {
+		// Note became shared while open.
+		cur.broadcast = true
+		ok = false
 	}
 	cur.here = now.Add(presenceFor)
 	if editing {
@@ -106,40 +135,69 @@ func (p *presences) set(note, user, device string, editing, gone bool) {
 	isEditing := cur.editing.After(now)
 	// tell the streams only of what changed: arriving, starting or
 	// stopping typing (a plain "still here" changes nothing they show)
-	if !ok || isEditing != cur.editingWasSent {
+	if cur.broadcast && (!ok || isEditing != cur.editingWasSent) {
 		cur.editingWasSent = isEditing
 		p.publish(PresenceEvent{Note: note, User: user, Device: device, Editing: isEditing})
 	}
+	p.mu.Unlock()
 }
 
 // expire drops devices that stopped saying they are there, and marks those
 // that stopped typing.
 func (p *presences) expire() {
+	var closed []string
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	now := p.now()
+	var expiredNotes []string
 	for k, cur := range p.seen {
 		switch {
 		case !cur.here.After(now):
 			delete(p.seen, k)
-			p.publish(PresenceEvent{Note: k.note, User: cur.user, Device: k.device, Gone: true})
-		case cur.editingWasSent && !cur.editing.After(now):
+			if cur.broadcast {
+				p.publish(PresenceEvent{Note: k.note, User: cur.user, Device: k.device, Gone: true})
+			}
+			expiredNotes = append(expiredNotes, k.note)
+		case cur.broadcast && cur.editingWasSent && !cur.editing.After(now):
 			cur.editingWasSent = false
 			p.publish(PresenceEvent{Note: k.note, User: cur.user, Device: k.device})
 		}
 	}
+	cb := p.onAllGone
+	if cb != nil {
+		seenClosed := map[string]bool{}
+		for _, note := range expiredNotes {
+			if !seenClosed[note] && !p.hasObservers(note) {
+				seenClosed[note] = true
+				closed = append(closed, note)
+			}
+		}
+	}
+	p.mu.Unlock()
+	for _, note := range closed {
+		cb(note)
+	}
 }
 
-// current is every presence now, for a stream that has just opened.
+// current is every broadcast presence now, for a stream that has just opened.
 func (p *presences) current() []PresenceEvent {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
 	out := make([]PresenceEvent, 0, len(p.seen))
 	for k, cur := range p.seen {
+		if !cur.broadcast {
+			continue
+		}
 		out = append(out, PresenceEvent{Note: k.note, User: cur.user, Device: k.device, Editing: cur.editing.After(now)})
 	}
 	return out
+}
+
+func isSharedNote(app core.App, noteID string) bool {
+	var one int
+	err := app.DB().NewQuery("SELECT 1 FROM note_members WHERE note = {:n} LIMIT 1").
+		Bind(dbx.Params{"n": noteID}).Row(&one)
+	return err == nil && one == 1
 }
 
 // handlePresence takes a device's word that it has a note open (editing,
@@ -164,6 +222,7 @@ func handlePresence(e *core.RequestEvent, b *Broker) error {
 	if note == nil || acc == noAccess {
 		return apis.NewNotFoundError("", nil)
 	}
-	b.presence.set(body.Note, e.Auth.Id, device, body.Editing && acc >= canEdit, body.Gone)
+	shared := isSharedNote(e.App, body.Note)
+	b.presence.set(body.Note, e.Auth.Id, device, body.Editing && acc >= canEdit, body.Gone, shared)
 	return e.NoContent(http.StatusNoContent)
 }

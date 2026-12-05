@@ -87,18 +87,35 @@ type ChangesResponse struct {
 // Clocks maps field name to the HLC of that field's last write.
 type Clocks map[string]string
 
+// Sensitive states on notes. Any active lock ("user", "auto", "ai") keeps the
+// note and its attachments off external AI models, embeddings, link fetches and
+// MCP while leaving the note's own words in the server's local keyword index.
+const (
+	SensitiveNone = ""
+	SensitiveUser = "user"
+	SensitiveAuto = "auto"
+	SensitiveAI   = "ai"
+	SensitiveOff  = "off"
+)
+
+// IsSensitive reports whether v is an active sensitive lock.
+func IsSensitive(v string) bool {
+	return v == SensitiveUser || v == SensitiveAuto || v == SensitiveAI
+}
+
 type Note struct {
-	ID      string `json:"id"`
-	Owner   string `json:"owner"`
-	Kind    string `json:"kind"`
-	Title   string `json:"title"`
-	Body    string `json:"body"`
-	Color   string `json:"color"`
-	Trashed string `json:"trashed"`
-	Deleted bool   `json:"deleted"`
-	Clocks  Clocks `json:"clocks"`
-	Created string `json:"created"`
-	Updated string `json:"updated"`
+	ID        string `json:"id"`
+	Owner     string `json:"owner"`
+	Kind      string `json:"kind"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	Color     string `json:"color"`
+	Sensitive string `json:"sensitive,omitempty"`
+	Trashed   string `json:"trashed"`
+	Deleted   bool   `json:"deleted"`
+	Clocks    Clocks `json:"clocks"`
+	Created   string `json:"created"`
+	Updated   string `json:"updated"`
 }
 
 type Item struct {

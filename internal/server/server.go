@@ -63,6 +63,7 @@ func Register(app core.App) *Broker {
 		go backfillVideos(se.App, b)
 		go sweepUploads(se.App)
 		go backfillSearch(se.App)
+		startEnrichWorker(se.App, b)
 		se.App.Cron().MustAdd("chitSweepUploads", "17 * * * *", func() { sweepUploads(se.App) })
 		return se.Next()
 	})

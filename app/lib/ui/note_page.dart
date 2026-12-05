@@ -388,18 +388,20 @@ class _NotePageState extends ConsumerState<NotePage> {
 
   // ---- being here -------------------------------------------------------------
 
-  /// Says, every 15 seconds while a shared note is open and the app is in
-  /// front, that this device is in it; null while it is not saying so.
+  /// Says, every 15 seconds while a note is open and the app is in front,
+  /// that this device is in it; null while it is not saying so. The server
+  /// broadcasts shared notes to collaborators and uses private-note close
+  /// events only to trigger enrichment promptly.
   Timer? _here;
   DateTime _typed = DateTime(0);
   late final _life = AppLifecycleListener(
     onHide: _leave,
     onShow: () {
-      if (_shared) _arrive();
+      if (_present) _arrive();
       unawaited(_checkClipboard());
     },
   );
-  bool _shared = false;
+  bool _present = false;
 
   void _say({bool editing = false, bool gone = false}) {
     final api = _engine?.api;
@@ -641,14 +643,15 @@ class _NotePageState extends ConsumerState<NotePage> {
     final trashed = note != null && note.trashed.isNotEmpty;
     final editable = _editable = canEdit(role) && !trashed;
     final shared = members.isNotEmpty || !owned;
-    // a shared note open here says so, for the others in it (a private one
-    // has no one to tell)
-    _shared = shared && _exists;
-    if (_shared != (_here != null)) {
+    // Every open non-trashed note reports presence: shared notes broadcast to
+    // collaborators, while private notes only let the server know when the
+    // editor closes so enrichment can run promptly.
+    _present = _exists && !trashed;
+    if (_present != (_here != null)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final front = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-        _shared && front ? _arrive() : _leave();
+        _present && front ? _arrive() : _leave();
       });
     }
     final present = ref.watch(presenceProvider.select((p) => p.value?[_id])) ?? const [];
@@ -782,6 +785,18 @@ class _NotePageState extends ConsumerState<NotePage> {
           label: labels.isEmpty ? 'Add label' : 'Change labels',
           onPressed: _labelNote,
         ),
+      if (!trashed && editable && _exists && note != null && !note.isSensitive)
+        SegmentedMenuItem(
+          icon: Icons.lock_outline,
+          label: 'Mark sensitive',
+          onPressed: () => _setNote('sensitive', SensitiveState.user),
+        ),
+      if (!trashed && owned && _exists && note != null && note.isSensitive)
+        SegmentedMenuItem(
+          icon: Icons.lock_open_outlined,
+          label: note.isAutoSensitive ? 'Allow enrichment' : 'Remove sensitive lock',
+          onPressed: () => _setNote('sensitive', note.isAutoSensitive ? SensitiveState.off : SensitiveState.none),
+        ),
       // a shortcut on Android's home screen that opens it
       if (!trashed && note != null && (ref.watch(canPinNotesProvider).value ?? false))
         SegmentedMenuItem(
@@ -906,6 +921,18 @@ class _NotePageState extends ConsumerState<NotePage> {
                               const _Notice(
                                 icon: Icons.visibility_outlined,
                                 text: 'View only: shared with you to read',
+                              ),
+                            if (!trashed && note != null && note.isSensitive)
+                              _Notice(
+                                icon: Icons.lock_outline,
+                                text: note.isAutoSensitive
+                                    ? 'Marked sensitive — excluded from AI & media reading'
+                                    : 'Sensitive — excluded from AI & media reading',
+                                action: owned ? (note.isAutoSensitive ? 'Allow enrichment' : 'Unlock') : null,
+                                onAction: () => _setNote(
+                                  'sensitive',
+                                  note.isAutoSensitive ? SensitiveState.off : SensitiveState.none,
+                                ),
                               ),
                             // pictures lead the note
                             if (images.isNotEmpty)

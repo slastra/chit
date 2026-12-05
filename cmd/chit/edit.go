@@ -248,3 +248,37 @@ func pinCmd(pin bool) *cobra.Command {
 		},
 	}
 }
+
+func sensitiveCmd() *cobra.Command {
+	var off, clear bool
+	cmd := &cobra.Command{
+		Use:   "sensitive <note>",
+		Short: "Mark a note sensitive (--off to allow enrichment, --clear to reset)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx := cmd.Context()
+			s, err := open(ctx)
+			if err != nil {
+				return err
+			}
+			snap, err := s.snapshot(ctx)
+			if err != nil {
+				return err
+			}
+			n, err := notes.FindNote(snap, args[0])
+			if err != nil {
+				return err
+			}
+			val := protocol.SensitiveUser
+			if off {
+				val = protocol.SensitiveOff
+			} else if clear {
+				val = protocol.SensitiveNone
+			}
+			return s.send(ctx, s.op(protocol.Notes, n.ID, "sensitive", val))
+		},
+	}
+	cmd.Flags().BoolVar(&off, "off", false, "allow enrichment on an auto-flagged note (owner only)")
+	cmd.Flags().BoolVar(&clear, "clear", false, "clear the sensitive lock (owner only)")
+	return cmd
+}

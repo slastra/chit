@@ -30,17 +30,18 @@ func dateOf(r *core.Record, field string) string {
 
 func noteOf(r *core.Record) protocol.Note {
 	return protocol.Note{
-		ID:      r.Id,
-		Owner:   r.GetString("owner"),
-		Kind:    r.GetString("kind"),
-		Title:   r.GetString("title"),
-		Body:    r.GetString("body"),
-		Color:   r.GetString("color"),
-		Trashed: dateOf(r, "trashed"),
-		Deleted: r.GetBool("deleted"),
-		Clocks:  clocksOf(r),
-		Created: dateOf(r, "created"),
-		Updated: dateOf(r, "updated"),
+		ID:        r.Id,
+		Owner:     r.GetString("owner"),
+		Kind:      r.GetString("kind"),
+		Title:     r.GetString("title"),
+		Body:      r.GetString("body"),
+		Color:     r.GetString("color"),
+		Sensitive: r.GetString("sensitive"),
+		Trashed:   dateOf(r, "trashed"),
+		Deleted:   r.GetBool("deleted"),
+		Clocks:    clocksOf(r),
+		Created:   dateOf(r, "created"),
+		Updated:   dateOf(r, "updated"),
 	}
 }
 

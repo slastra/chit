@@ -16,7 +16,7 @@ import (
 )
 
 func lsCmd() *cobra.Command {
-	var archived, trashed bool
+	var archived, trashed, sensitive bool
 	cmd := &cobra.Command{
 		Use:   "ls",
 		Short: "List notes in board order (pinned first)",
@@ -34,7 +34,11 @@ func lsCmd() *cobra.Command {
 			var shown []protocol.Note
 			for _, n := range snap.Notes {
 				st := notes.StateOf(snap, n.ID)
-				if (n.Trashed != "") != trashed || (!trashed && st.Archived != archived) {
+				if sensitive {
+					if n.Trashed != "" || !protocol.IsSensitive(n.Sensitive) {
+						continue
+					}
+				} else if (n.Trashed != "") != trashed || (!trashed && st.Archived != archived) {
 					continue
 				}
 				shown = append(shown, n)
@@ -62,7 +66,9 @@ func lsCmd() *cobra.Command {
 					pin = "*"
 				}
 				detail := ""
-				if n.Kind == "list" {
+				if protocol.IsSensitive(n.Sensitive) {
+					detail = "[sensitive]"
+				} else if n.Kind == "list" {
 					items := notes.ItemsOf(snap, n.ID)
 					done := 0
 					for _, it := range items {
@@ -94,6 +100,7 @@ func lsCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&archived, "archived", false, "list archived notes instead")
 	cmd.Flags().BoolVar(&trashed, "trashed", false, "list notes in the trash instead")
+	cmd.Flags().BoolVar(&sensitive, "sensitive", false, "list sensitive notes instead")
 	return cmd
 }
 
@@ -141,6 +148,9 @@ func showCmd() *cobra.Command {
 				}{n, items, notes.StateOf(snap, n.ID), notes.MembersOf(snap, n.ID), notes.AttachmentsOf(snap, n.ID)})
 			}
 			fmt.Println(notes.Title(n))
+			if protocol.IsSensitive(n.Sensitive) {
+				fmt.Printf("Sensitive: yes (%s)\n", n.Sensitive)
+			}
 			if line := reminderLine(notes.StateOf(snap, n.ID)); line != "" {
 				fmt.Println(line)
 			}
