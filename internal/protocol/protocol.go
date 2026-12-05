@@ -358,3 +358,57 @@ type SearchMatch struct {
 	Snippet    string `json:"snippet,omitempty"`
 	Attachment string `json:"attachment,omitempty"`
 }
+
+// Suggested labels. GET /api/chit/suggestions answers a SuggestionsResponse;
+// a new one also arrives on the stream as `event: suggestion`.
+
+// Suggestion statuses.
+const (
+	SuggestionPending   = "pending"
+	SuggestionAccepted  = "accepted"
+	SuggestionDismissed = "dismissed"
+)
+
+// Suggestion is a label the server suggests for one of the caller's notes:
+// Label, the id of a label they have, or Name, a new one to make. Never
+// both. Others are more of their labels that might fit, best first, for a
+// picker's first rows.
+type Suggestion struct {
+	ID          string            `json:"id"`
+	Note        string            `json:"note"`
+	Label       string            `json:"label,omitempty"`
+	Name        string            `json:"name,omitempty"`
+	Probability float64           `json:"probability"`
+	Others      []SuggestionScore `json:"others"`
+	Status      string            `json:"status"`
+	Created     string            `json:"created"`
+}
+
+// SuggestionScore is how well a note fits one of the caller's labels.
+type SuggestionScore struct {
+	Label       string  `json:"label"`
+	Probability float64 `json:"probability"`
+}
+
+// SuggestionsResponse is the caller's pending suggestions, newest first,
+// and whether they have suggestions on. Available is false on a server that
+// has no model to ask: there will be none, whatever Enabled says.
+type SuggestionsResponse struct {
+	Available   bool         `json:"available"`
+	Enabled     bool         `json:"enabled"`
+	Suggestions []Suggestion `json:"suggestions"`
+}
+
+// SuggestionAnswer is the body of POST /api/chit/suggestions/{id}: what the
+// person did with a suggestion. Label is the label they filed the note
+// under when they accepted (the one offered, another, or one just made
+// from the offered name).
+type SuggestionAnswer struct {
+	Status string `json:"status"`
+	Label  string `json:"label,omitempty"`
+}
+
+// SuggestionSettings is the body of POST /api/chit/suggestions/settings.
+type SuggestionSettings struct {
+	Enabled bool `json:"enabled"`
+}

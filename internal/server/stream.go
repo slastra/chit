@@ -12,6 +12,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/slastra/chit/internal/enrich"
+	"github.com/slastra/chit/internal/labels"
 	"github.com/slastra/chit/internal/search"
 )
 
@@ -34,10 +35,16 @@ type Broker struct {
 
 	// enrichment runtime (OpenRouter client, ledger, worker) once OnServe runs
 	enrich *enrichRuntime
+
+	// label suggestions, once SetLabeler is called, and the events that
+	// carry a new one to its person's streams
+	decider labels.Decider
+	namer   labels.Namer
+	events  *userEvents
 }
 
 func NewBroker() *Broker {
-	return &Broker{subs: map[chan struct{}]struct{}{}, presence: newPresences()}
+	return &Broker{subs: map[chan struct{}]struct{}{}, presence: newPresences(), events: newUserEvents()}
 }
 
 func (b *Broker) subscribe() chan struct{} {
@@ -96,6 +103,8 @@ func handleStream(e *core.RequestEvent, b *Broker) error {
 	defer b.unsubscribe(ch)
 	pres := b.presence.subscribe()
 	defer b.presence.unsubscribe(pres)
+	mine := b.events.subscribe(userID)
+	defer b.events.unsubscribe(mine)
 	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
 
@@ -160,6 +169,14 @@ func handleStream(e *core.RequestEvent, b *Broker) error {
 			return nil
 		case <-ch:
 			if err := send(); err != nil {
+				return nil
+			}
+		case ev := <-mine:
+			// for this person only, and like presence without an id
+			if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.name, ev.data); err != nil {
+				return nil
+			}
+			if err := e.Flush(); err != nil {
 				return nil
 			}
 		case ev := <-pres:

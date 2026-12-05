@@ -384,26 +384,57 @@ There is no push service: no FCM, no ntfy.
   and through the open stream while it runs. A Wear app is not built; the watch shows the
   phone's notifications.
 
-## Later: suggested labels
+## Suggested labels
 
-Not built yet. Agreed design, 2026-11-26:
+When a new note has settled, the server suggests a label for it to each person who can
+see it and hasn't labeled it. Labels are each person's own, so on a shared note everyone
+is asked about their own labels and gets their own suggestion.
 
-- **The server decides**, so the key stays off devices and every client gets it: chit-server
-  holds the OpenRouter key and answers per person (labels are personal state).
-- **Jev first** (`typesafe/jev-1.13`, OpenRouter Decisions API): one `noul` question per
-  existing label, all in one call. The state carries the note (title, text, open items) and,
-  for each label, a few titles of notes already under it, so a bare name like "Home" has
-  meaning. Code, not Jev, filters and trims the state.
-- **Bands:** high confidence applies the label with an Undo (only once tuned; at first
-  everything is a suggestion); middling is offered; nothing fits goes to a cheap generative
-  model (Claude Haiku 5.5 or Gemini Flash-Lite) for a new name, given the existing labels so it
-  doesn't coin "Shopping" beside "Groceries". Code folds near-duplicates (case, plurals) into an
-  existing label.
-- **Not a dialog:** when a new note closes, a suggestion appears ("Label as Recipes? ✓ /
-  Other…"); Other opens the full picker with the model's alternatives and existing labels.
-- **When it runs:** only for notes with no label, enough text, not just a picture, and no
-  suggestion already dismissed. Never while typing.
-- **Privacy:** note text goes to OpenRouter and the model's provider, so each person can turn
-  suggestions off.
-- **Tuning:** log every suggestion with the person's accept or reject; set the auto-apply
-  threshold from those choices, then pin the Jev version.
+- **The server decides**, so the key stays off devices and every client gets it. It needs
+  an OpenRouter key; without one there are no suggestions (`available: false`).
+- **Jev scores the existing labels** (`typesafe/jev-1.13`, OpenRouter's Decisions API): one
+  `noul` question per label the person has, all in one call. The state carries the note
+  (title, text, items, and what was read out of its links and files, cut to size) and, for
+  each label, the titles of up to five notes already under it, nearest this note first
+  (from `notes_vec`; any order when search by meaning is off), so a bare name like "Home"
+  has meaning. Facts are in the state and the instructions only point at them. Code, not
+  Jev, gathers and trims all of it.
+- **Bands:** a label scoring 0.6 or more is the one offered; others scoring 0.25 or more
+  ride along as `others`. When none reaches 0.6, a small writing model (Claude Haiku 5.5)
+  is asked for a new name, given the existing labels so it doesn't coin "Shopping" beside
+  "Groceries". Code folds a name that is an existing label respelled (case, punctuation,
+  plural) into that label. No label and no name: nothing is offered. Everything is a
+  suggestion; nothing is applied for anyone. The bands are a first reading of a small
+  trial and are to be set from people's answers, then auto-apply with Undo can come.
+- **When it runs:** in the note's index job, after the secret scan and the embedding, so
+  never while typing: about 15 seconds after the note is closed, or two minutes after the
+  last edit. Only for a note made in the last 24 hours, not in the trash, with at least
+  three words, that the person hasn't labeled. A person is asked about a note once.
+- **What is never sent:** a sensitive note, and a sensitive note's title as another
+  note's example.
+- **Each person can turn suggestions off.** Then no model is asked about their labels.
+
+Suggestions are kept in `label_suggestions`, one row per person per note, with every
+label's score and what the person did. That record is what the bands are tuned from.
+
+- `GET /api/chit/suggestions` answers `{"available", "enabled", "suggestions": [...]}`: the
+  caller's suggestions waiting for an answer, newest first. One for a note since labeled,
+  trashed or lost is left out.
+
+  ```json
+  {"id": "…", "note": "…", "label": "<a label's id>", "probability": 0.91,
+   "others": [{"label": "…", "probability": 0.4}], "status": "pending", "created": "…"}
+  ```
+
+  A suggestion has `label` (one of the caller's labels) or `name` (a new label to make),
+  never both.
+- The stream sends `event: suggestion` with the same object to the person's devices when
+  one is made. Like presence it has no `id` and is not in the log; a device that was away
+  asks `GET /suggestions`.
+- `POST /api/chit/suggestions/{id}` with `{"status": "accepted" | "dismissed", "label": "…"}`
+  records the answer. **The client applies the label itself**, with ops like any other
+  edit (making the label first when the suggestion was a name), so it works offline and
+  syncs as labels do. `label` is what the note was filed under: the one offered, another,
+  or the new one's id. Answering twice is harmless.
+- `POST /api/chit/suggestions/settings` with `{"enabled": bool}` turns the caller's
+  suggestions on or off.

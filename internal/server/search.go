@@ -42,15 +42,24 @@ func (b *Broker) SetEmbedders(forNotes, forQueries enrich.Embedder) {
 	b.search.Embedder = forQueries
 }
 
-// embedNote brings a note's vector up to date with its words, once the
-// note has passed the secret scan. It does nothing when search by meaning
-// is off. The index job calls it; it is the only path by which a note's
-// text reaches the embedder.
+// embedNote is what the index job does for a note once it has passed the
+// secret scan: it brings the note's vector up to date with its words, then
+// asks for a label suggestion if the note is new. Each does nothing when
+// its feature is off. It is the only path by which a note's text reaches
+// the embedder or the label models.
+//
+// A suggestion that can't be had (a model down, the cap reached) is logged
+// and let go: it must not send the note round the index job again.
 func (b *Broker) embedNote(ctx context.Context, app core.App, noteID string) error {
-	if b.noteEmbedder == nil {
-		return nil
+	if b.noteEmbedder != nil {
+		if err := search.EmbedNote(ctx, app, b.noteEmbedder, noteID); err != nil {
+			return err
+		}
 	}
-	return search.EmbedNote(ctx, app, b.noteEmbedder, noteID)
+	if err := b.suggestLabels(ctx, app, noteID); err != nil {
+		app.Logger().Warn("suggesting a label", "note", noteID, "error", err)
+	}
+	return nil
 }
 
 // backfillSearch indexes what the index is missing: every note on the first
