@@ -7,6 +7,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/slastra/chit/internal/protocol"
+	"github.com/slastra/chit/internal/search"
 )
 
 // markSensitive flags a note as sensitive from the server ("auto" or "ai"),
@@ -42,6 +43,9 @@ func markSensitive(app core.App, b *Broker, noteID, mode string) (bool, error) {
 			collection: protocol.Notes, record: noteID, field: "sensitive",
 			value: v, hlc: stamp,
 		}); err != nil {
+			return err
+		}
+		if err := search.Reindex(tx, noteID); err != nil {
 			return err
 		}
 		changed = true

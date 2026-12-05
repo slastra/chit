@@ -162,4 +162,18 @@ func TestScanAndGuardNoteAutoLocksSecretsAndSparesGroceries(t *testing.T) {
 	if got := grec.GetString("sensitive"); got != "" {
 		t.Fatalf("grocery list sensitive = %q, want empty", got)
 	}
+
+	// 3. Verify noteTouched enqueued chit_jobs for the unlocked note, and the
+	// sensitive Wi-Fi note remains findable by its own words in local search.
+	var queued int
+	if err := e.app.DB().NewQuery("SELECT count(*) FROM chit_jobs WHERE target_id = {:id}").
+		Bind(map[string]any{"id": grocID}).Row(&queued); err != nil || queued != 1 {
+		t.Fatalf("queued jobs for grocery list = %d, err=%v; want 1", queued, err)
+	}
+	if got := od.found("maple"); len(got) != 0 {
+		t.Fatalf("unexpected hit: %v", got)
+	}
+	if got := od.found("wi-fi"); len(got) != 1 || got[0] != wifiID {
+		t.Fatalf("sensitive note should stay findable by its own words: got %v, want [%s]", got, wifiID)
+	}
 }

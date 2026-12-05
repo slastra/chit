@@ -21,9 +21,14 @@ const (
 )
 
 // enqueueNoteEnrich debounces an enrichment/scan job for noteID inside tx.
-// Intended to be called from noteTouched once the search and enrich branches
-// integrate.
+// Deleted or sensitive notes drop any pending jobs instead of queuing work.
 func enqueueNoteEnrich(tx core.App, noteID string, now time.Time) error {
+	note, err := tx.FindRecordById(protocol.Notes, noteID)
+	if err != nil || note.GetBool("deleted") || !enrich.MayLeave(note) {
+		_, derr := tx.DB().NewQuery("DELETE FROM chit_jobs WHERE target_id = {:id} AND leased_at = ''").
+			Bind(dbx.Params{"id": noteID}).Execute()
+		return derr
+	}
 	return enrich.Enqueue(tx.DB(), enrich.KindIndex, noteID, enrich.PriorityLive, now.Add(enrichInactivityDelay))
 }
 
