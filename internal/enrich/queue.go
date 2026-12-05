@@ -61,17 +61,26 @@ func Enqueue(db dbx.Builder, kind, targetID string, priority int, runAt time.Tim
 }
 
 // EnqueueBackfill inserts a low-priority backfill job if no job for
-// (kind, targetID) already exists.
+// (kind, targetID) is waiting. A job that died (failed maxAttempts times)
+// gets another go once its last try is a day old: long enough that
+// something always failing costs a few calls a day, short enough that a
+// fix (a new model, a provider back up) reaches what failed before it.
 func EnqueueBackfill(db dbx.Builder, kind, targetID string, runAt time.Time) error {
 	_, err := db.NewQuery(`
 		INSERT INTO chit_jobs (kind, target_id, priority, run_at)
 		VALUES ({:kind}, {:target}, {:prio}, {:run_at})
-		ON CONFLICT(kind, target_id) DO NOTHING
+		ON CONFLICT(kind, target_id) DO UPDATE SET
+			dead = 0, attempts = 0, last_error = '', run_at = excluded.run_at, priority = excluded.priority
+		WHERE chit_jobs.dead = 1 AND chit_jobs.run_at < {:retry_after}
 	`).Bind(dbx.Params{
 		"kind": kind, "target": targetID, "prio": PriorityBackfill, "run_at": fmtTime(runAt),
+		"retry_after": fmtTime(runAt.Add(-deadRetryAfter)),
 	}).Execute()
 	return err
 }
+
+// deadRetryAfter is how long a dead job rests before a backfill revives it.
+const deadRetryAfter = 24 * time.Hour
 
 // PullForward moves unleased pending jobs for targetID earlier (never later),
 // e.g. when the last observer closes a note editor.

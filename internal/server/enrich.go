@@ -407,6 +407,11 @@ func (r *enrichRuntime) handleMedia(ctx context.Context, j *enrich.Job) error {
 		}
 	}
 
+	if ext.Truncated {
+		r.app.Logger().Warn("enrich: the model's answer was cut off; kept what came through",
+			"attachment", att.Id, "model", r.ai.Model())
+	}
+
 	// Layer 3 safety net: if the VLM flags credentials/IDs (unless the owner
 	// explicitly set sensitive="off") OR the extracted OCR/transcript trips
 	// the local scanner (Tier A still applies under "off"), purge and lock.

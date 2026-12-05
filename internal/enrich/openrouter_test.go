@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -147,5 +149,87 @@ func TestOpenRouterEmbedAndExtractWithZDR(t *testing.T) {
 	}
 	if hits.Load() != before {
 		t.Fatalf("budget guard allowed an HTTP call when over cap")
+	}
+}
+
+// The schema goes out in its own order, safety flag first, with a cap on
+// the answer: one order made gemini-2.5-flash-lite loop on a photo until
+// it ran out of tokens.
+func TestExtractRequestKeepsItsOrderAndCap(t *testing.T) {
+	var raw []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ = io.ReadAll(r.Body)
+		w.Write([]byte(`{"choices":[{"message":{"content":"{\"contains_sensitive_data\":false,\"ocr\":\"\",\"caption\":\"a tram\",\"transcript\":\"\"}"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	or := NewOpenRouter(OpenRouterConfig{APIKey: "k", BaseURL: srv.URL, Client: srv.Client()}, nil)
+	if _, err := or.ExtractImage(context.Background(), []byte("jpeg"), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	at := func(s string) int { return strings.Index(body, s) }
+	if !(at(`"contains_sensitive_data":{`) < at(`"ocr":{`) && at(`"ocr":{`) < at(`"caption":{`) && at(`"caption":{`) < at(`"transcript":{`)) {
+		t.Fatalf("schema fields out of order: %s", body[at(`"properties"`):at(`"required"`)])
+	}
+	var req struct {
+		Model     string `json:"model"`
+		MaxTokens int    `json:"max_tokens"`
+	}
+	json.Unmarshal(raw, &req)
+	if req.MaxTokens != 2048 || req.Model != DefaultExtractModel {
+		t.Fatalf("request = %+v", req)
+	}
+	if _, err := or.ExtractVideo(context.Background(), []byte("mp4"), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	json.Unmarshal(raw, &req)
+	if req.MaxTokens != 8192 {
+		t.Fatalf("a video's cap = %d, want room for a transcript", req.MaxTokens)
+	}
+}
+
+// An answer cut off mid-loop is kept, without the repeats, so the job
+// doesn't fail and get asked (and paid for) again and again.
+func TestExtractSalvagesARunaway(t *testing.T) {
+	content := `{"contains_sensitive_data": false, "ocr": "HILLS TRAMCAR TOUR\nTICKETS INSIDE\nYELLOW BUS\nLISBON TRAM TOUR` +
+		strings.Repeat(`\nYELLOW BUS\nLISBON TRAM TOUR`, 400) + `\nYELLOW B`
+	reply := map[string]any{"choices": []map[string]any{{"message": map[string]any{"content": content}, "finish_reason": "length"}}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(reply)
+	}))
+	defer srv.Close()
+	or := NewOpenRouter(OpenRouterConfig{APIKey: "k", BaseURL: srv.URL, Client: srv.Client()}, nil)
+	ext, err := or.ExtractImage(context.Background(), []byte("jpeg"), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ext.Truncated || ext.ContainsSensitiveData || ext.Caption != "" {
+		t.Fatalf("ext = %+v", ext)
+	}
+	if want := "HILLS TRAMCAR TOUR\nTICKETS INSIDE\nYELLOW BUS\nLISBON TRAM TOUR\nYELLOW B"; ext.OCR != want {
+		t.Fatalf("ocr = %q, want %q", ext.OCR, want)
+	}
+
+	// cut off before the safety flag: nothing is safe to keep
+	reply["choices"] = []map[string]any{{"message": map[string]any{"content": `{"contains_sensi`}, "finish_reason": "length"}}
+	if _, err := or.ExtractImage(context.Background(), []byte("jpeg"), "", ""); err == nil || !strings.Contains(err.Error(), "length") {
+		t.Fatalf("err = %v, want a decode error naming the finish", err)
+	}
+}
+
+func TestPartialString(t *testing.T) {
+	for in, want := range map[string]string{
+		`complete\nline", "next": 1`: "complete\nline",
+		`ends in an escape\""}`:      `ends in an escape"`,
+		`cut mid-escape \`:           "cut mid-escape ",
+		`cut mid-unicode \u00`:       "cut mid-unicode ",
+		`cut plainly`:                "cut plainly",
+	} {
+		if got := partialString(in); got != want {
+			t.Errorf("partialString(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := uniqueLines("A\nB\na\n\nB\nC"); got != "A\nB\nC" {
+		t.Errorf("uniqueLines = %q", got)
 	}
 }

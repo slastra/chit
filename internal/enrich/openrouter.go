@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -17,8 +18,12 @@ import (
 
 const (
 	DefaultOpenRouterURL = "https://openrouter.ai/api/v1"
-	DefaultExtractModel  = "google/gemini-2.5-flash-lite"
-	DefaultEmbedModel    = "openai/text-embedding-3-small"
+	// DefaultExtractModel reads pictures, video and audio. Not
+	// gemini-2.5-flash-lite: on some pictures with signs in them it
+	// repeats the text it reads until it runs out of tokens (two minutes
+	// and 65,000 tokens, every time, on the same photo). 3.1 doesn't.
+	DefaultExtractModel = "google/gemini-3.1-flash-lite"
+	DefaultEmbedModel   = "openai/text-embedding-3-small"
 )
 
 // OpenRouterConfig configures the OpenRouter HTTP client.
@@ -106,10 +111,14 @@ func NewOpenRouter(cfg OpenRouterConfig, ledger *Ledger) *OpenRouter {
 	}
 	hc := cfg.Client
 	if hc == nil {
-		hc = &http.Client{Timeout: 90 * time.Second}
+		// a backstop only: each call sets its own deadline (extractWait)
+		hc = &http.Client{Timeout: 5 * time.Minute}
 	}
 	return &OpenRouter{cfg: cfg, ledger: ledger, http: hc}
 }
+
+// Model is the model that reads pictures, video and audio.
+func (o *OpenRouter) Model() string { return o.cfg.ExtractModel }
 
 // Enabled reports whether an OpenRouter API key is configured.
 func (o *OpenRouter) Enabled() bool {
@@ -205,36 +214,50 @@ func (o *OpenRouter) Embed(ctx context.Context, texts []string) ([][]float32, er
 // MediaExtraction is the structured JSON returned by the multimodal VLM for
 // an image, drawing, video, or audio clip.
 type MediaExtraction struct {
+	ContainsSensitiveData bool   `json:"contains_sensitive_data"`
 	OCR                   string `json:"ocr"`
 	Caption               string `json:"caption"`
 	Transcript            string `json:"transcript"`
-	ContainsSensitiveData bool   `json:"contains_sensitive_data"`
+	// Truncated says the answer was cut off (it ran past maxAnswer) and this
+	// is what came through of it.
+	Truncated bool `json:"-"`
 }
 
+// The prompt and the schema list the fields in the same order, and the
+// schema is sent in that order exactly (a Go map would be sorted by key).
+// A model writes a strict schema's fields in its order, and the order
+// changes what it writes: one order made gemini-2.5-flash-lite loop on a
+// photo that another order didn't. The safety flag comes first, so an
+// answer that is cut off still carries it.
 const extractionPrompt = `Extract searchable metadata from this attachment for a personal notes app.
 Return strict JSON with these fields:
-- "ocr": all readable printed or handwritten text visible in the image/video (empty string if none).
+- "contains_sensitive_data": true ONLY if the media clearly shows passwords, PINs, 2FA/recovery codes, API/private keys, payment cards, bank account/routing numbers, SSNs, or government IDs/passports; otherwise false.
+- "ocr": all readable printed or handwritten text visible in the image/video, each piece once (empty string if none).
 - "caption": concise description of the scene, objects, people/animals, colors, and theme (1-3 sentences).
-- "transcript": verbatim spoken words from any audio track (empty string if no speech).
-- "contains_sensitive_data": true ONLY if the media clearly shows passwords, PINs, 2FA/recovery codes, API/private keys, payment cards, bank account/routing numbers, SSNs, or government IDs/passports; otherwise false.`
+- "transcript": verbatim spoken words from any audio track (empty string if no speech).`
 
-var extractionSchema = map[string]any{
-	"type": "json_schema",
-	"json_schema": map[string]any{
-		"name":   "media_extraction",
-		"strict": true,
-		"schema": map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"ocr":                     map[string]any{"type": "string"},
-				"caption":                 map[string]any{"type": "string"},
-				"transcript":              map[string]any{"type": "string"},
-				"contains_sensitive_data": map[string]any{"type": "boolean"},
-			},
-			"required":             []string{"ocr", "caption", "transcript", "contains_sensitive_data"},
-			"additionalProperties": false,
-		},
-	},
+var extractionSchema = json.RawMessage(`{"type":"json_schema","json_schema":{"name":"media_extraction","strict":true,` +
+	`"schema":{"type":"object","properties":{"contains_sensitive_data":{"type":"boolean"},"ocr":{"type":"string"},` +
+	`"caption":{"type":"string"},"transcript":{"type":"string"}},` +
+	`"required":["contains_sensitive_data","ocr","caption","transcript"],"additionalProperties":false}}}`)
+
+// maxAnswer caps an extraction's length in tokens, so a model that loops
+// stops in seconds for a fraction of a cent instead of minutes: room for a
+// picture's text, or for the transcript of the ten minutes of video or
+// audio that are sent at most.
+func maxAnswer(kind string) int {
+	if kind == UsageImage {
+		return 2048
+	}
+	return 8192
+}
+
+// extractWait is how long one extraction may take.
+func extractWait(kind string) time.Duration {
+	if kind == UsageImage {
+		return time.Minute
+	}
+	return 4 * time.Minute
 }
 
 // ExtractImage extracts OCR, visual caption, and Layer 3 sensitive flag from a
@@ -293,6 +316,7 @@ func (o *OpenRouter) extract(ctx context.Context, usageKind string, contentParts
 		},
 		"response_format": extractionSchema,
 		"temperature":     0,
+		"max_tokens":      maxAnswer(usageKind),
 		"provider":        providerPrefs,
 	}
 	var resp struct {
@@ -300,6 +324,7 @@ func (o *OpenRouter) extract(ctx context.Context, usageKind string, contentParts
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 		Usage struct {
 			PromptTokens     int      `json:"prompt_tokens"`
@@ -307,6 +332,8 @@ func (o *OpenRouter) extract(ctx context.Context, usageKind string, contentParts
 			Cost             *float64 `json:"cost"`
 		} `json:"usage"`
 	}
+	ctx, cancel := context.WithTimeout(ctx, extractWait(usageKind))
+	defer cancel()
 	if err := o.postJSON(ctx, "/chat/completions", reqBody, &resp); err != nil {
 		return MediaExtraction{}, err
 	}
@@ -322,7 +349,17 @@ func (o *OpenRouter) extract(ctx context.Context, usageKind string, contentParts
 
 	var out MediaExtraction
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return MediaExtraction{}, fmt.Errorf("openrouter: decode extraction JSON: %w", err)
+		// cut off at maxAnswer (or otherwise broken): keep what came
+		// through, if the safety flag did, rather than fail and be asked
+		// again (and paid for again) on every retry and backfill
+		var ok bool
+		if out, ok = salvage(raw); !ok {
+			return MediaExtraction{}, fmt.Errorf("openrouter: decode extraction JSON (finish %q): %w", resp.Choices[0].FinishReason, err)
+		}
+	}
+	out.OCR = uniqueLines(out.OCR)
+	if out.Truncated {
+		out.Transcript = uniqueLines(out.Transcript)
 	}
 	out.OCR = strings.TrimSpace(out.OCR)
 	out.Caption = strings.TrimSpace(out.Caption)
@@ -376,4 +413,87 @@ func (o *OpenRouter) postJSON(ctx context.Context, path string, payload any, dst
 		return fmt.Errorf("openrouter %s: HTTP %d: %s", path, res.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return json.Unmarshal(body, dst)
+}
+
+var (
+	sensitiveField = regexp.MustCompile(`"contains_sensitive_data"\s*:\s*(true|false)`)
+	stringField    = map[string]*regexp.Regexp{}
+)
+
+func init() {
+	for _, f := range []string{"ocr", "caption", "transcript"} {
+		stringField[f] = regexp.MustCompile(`"` + f + `"\s*:\s*"`)
+	}
+}
+
+// salvage reads what it can of an extraction that was cut off: the safety
+// flag, which comes first, and as much of each text field as arrived. Without
+// the flag there's nothing safe to keep.
+func salvage(raw string) (MediaExtraction, bool) {
+	m := sensitiveField.FindStringSubmatch(raw)
+	if m == nil {
+		return MediaExtraction{}, false
+	}
+	out := MediaExtraction{ContainsSensitiveData: m[1] == "true", Truncated: true}
+	for f, re := range stringField {
+		loc := re.FindStringIndex(raw)
+		if loc == nil {
+			continue
+		}
+		v := partialString(raw[loc[1]:])
+		switch f {
+		case "ocr":
+			out.OCR = v
+		case "caption":
+			out.Caption = v
+		case "transcript":
+			out.Transcript = v
+		}
+	}
+	return out, true
+}
+
+// partialString decodes a JSON string's body up to its closing quote, or to
+// wherever it was cut off.
+func partialString(s string) string {
+	end := len(s)
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] == '"' {
+			end = i
+			break
+		}
+	}
+	body, cut := s[:end], end == len(s)
+	// cut off in the middle of an escape (a lone backslash, part of a
+	// \uXXXX): drop as little of the tail as makes the rest decode
+	var v string
+	for k := 0; k <= min(6, len(body)); k++ {
+		if json.Unmarshal([]byte(`"`+body[:len(body)-k]+`"`), &v) == nil {
+			return v
+		}
+		if !cut {
+			break
+		}
+	}
+	return ""
+}
+
+// uniqueLines keeps each line of a picture's text once, in the order first
+// seen: a sign read twice, or a model that started to repeat itself.
+func uniqueLines(s string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		key := strings.ToLower(strings.TrimSpace(line))
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, strings.TrimSpace(line))
+	}
+	return strings.Join(out, "\n")
 }

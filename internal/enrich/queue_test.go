@@ -183,3 +183,49 @@ func TestTimeSortingAndReleaseAllLeases(t *testing.T) {
 		t.Fatalf("ReleaseAllLeases = (%d, %v), want (1, nil)", n, err)
 	}
 }
+
+// A dead job stays dead to the hourly backfill, then gets another go once
+// its last try is a day old. A waiting job is never disturbed.
+func TestBackfillRevivesADeadJobAfterADay(t *testing.T) {
+	app := newTestApp(t)
+	db := app.DB()
+	t0 := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	if err := Enqueue(db, KindMedia, "photo0000000001", PriorityLive, t0); err != nil {
+		t.Fatal(err)
+	}
+	now := t0
+	for range maxAttempts {
+		j, err := ClaimNext(db, now)
+		if err != nil || j == nil {
+			t.Fatalf("claim = %+v, %v", j, err)
+		}
+		Fail(db, j.ID, "timeout", now)
+		now = now.Add(time.Hour)
+	}
+	state := func() (dead, attempts int) {
+		db.NewQuery("SELECT dead, attempts FROM chit_jobs WHERE target_id = 'photo0000000001'").Row(&dead, &attempts)
+		return
+	}
+	if dead, _ := state(); dead != 1 {
+		t.Fatal("the job should be dead after three failures")
+	}
+	// the next hour's backfill leaves it alone
+	EnqueueBackfill(db, KindMedia, "photo0000000001", now)
+	if dead, _ := state(); dead != 1 {
+		t.Fatal("a job dead for an hour was revived")
+	}
+	// a day later it gets another go, from scratch
+	EnqueueBackfill(db, KindMedia, "photo0000000001", now.Add(25*time.Hour))
+	if dead, attempts := state(); dead != 0 || attempts != 0 {
+		t.Fatalf("a day later: dead=%d attempts=%d, want a fresh job", dead, attempts)
+	}
+	// a waiting live job isn't pushed back by a backfill
+	Enqueue(db, KindIndex, "note00000000001", PriorityLive, t0)
+	EnqueueBackfill(db, KindIndex, "note00000000001", t0.Add(48*time.Hour))
+	var prio int
+	var runAt string
+	db.NewQuery("SELECT priority, run_at FROM chit_jobs WHERE target_id = 'note00000000001'").Row(&prio, &runAt)
+	if prio != PriorityLive || runAt != fmtTime(t0) {
+		t.Fatalf("a waiting job became priority %d at %s", prio, runAt)
+	}
+}
