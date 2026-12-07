@@ -19,6 +19,21 @@ import (
 // pingEvery keeps proxies and mobile NAT from dropping an idle stream.
 var pingEvery = 50 * time.Second
 
+// maxPing is the longest ping a client may ask for (?ping=, in seconds):
+// a phone holding the stream in the background trades a slower check on
+// the connection for a radio that wakes less often.
+const maxPing = 300 * time.Second
+
+// pingInterval is the ping a stream asked for with ?ping=, held between
+// pingEvery and maxPing. Missing or unreadable means pingEvery.
+func pingInterval(q string) time.Duration {
+	n, err := strconv.Atoi(q)
+	if err != nil {
+		return pingEvery
+	}
+	return min(max(time.Duration(n)*time.Second, pingEvery), maxPing)
+}
+
 // Broker wakes every open stream after a write. Streams then re-read the
 // feed from their own cursor, so visibility rules live in one place
 // (changesFor) and a missed wake-up only delays delivery.
@@ -105,7 +120,7 @@ func handleStream(e *core.RequestEvent, b *Broker) error {
 	defer b.presence.unsubscribe(pres)
 	mine := b.events.subscribe(userID)
 	defer b.events.unsubscribe(mine)
-	ping := time.NewTicker(pingEvery)
+	ping := time.NewTicker(pingInterval(e.Request.URL.Query().Get("ping")))
 	defer ping.Stop()
 
 	// Presence goes to those who can see the note, other devices than the

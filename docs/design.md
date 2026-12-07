@@ -145,8 +145,10 @@ data: {}
 
 - `cursor` moves the client's `Last-Event-ID` past rows it cannot see, so a reconnect does
   not rescan them.
-- `: ping` every 50 s. A client that hears nothing for two pings treats the stream as dead
-  and reconnects.
+- `: ping` every 50 s, or every `?ping=` seconds when the client asks (held between 50 and
+  300: a phone keeping the stream in the background asks for longer, so its radio wakes
+  less). A client that hears nothing for two pings treats the stream as dead and
+  reconnects.
 - After each write the server wakes every open stream, and each re-reads the feed from its
   own cursor, so the stream and `/changes` share one visibility check.
 - Leaving out the device header gets every change, the caller's own included. `chit watch`
